@@ -4,247 +4,255 @@
 
 1. [Présentation](#présentation)
 2. [Accéder au subsystem dans un Blueprint](#accéder-au-subsystem-dans-un-blueprint)
-3. [Chargement de niveau asynchrone](#chargement-de-niveau-asynchrone)
+3. [Chargement asynchrone de niveau](#chargement-asynchrone-de-niveau)
 4. [Requêtes d'état](#requêtes-détat)
 5. [Événements (Delegates)](#événements-delegates)
-6. [Exemples de scénarios courants](#exemples-de-scénarios-courants)
-7. [Erreurs courantes et solutions](#erreurs-courantes-et-solutions)
+6. [Cycle de vie interne d'un chargement](#cycle-de-vie-interne-dun-chargement)
+7. [Exemples de scénarios courants](#exemples-de-scénarios-courants)
 8. [Référence rapide des nodes](#référence-rapide-des-nodes)
 
 ---
 
 ## Présentation
 
-Le **Scene Transition Subsystem** gère le chargement asynchrone de niveaux (level streaming) avec affichage automatique d'un écran de chargement. Il orchestre l'enchaînement : affichage du widget de transition → chargement du niveau en arrière-plan → notification de progression → masquage du widget → affichage du nouveau niveau.
+Le **Scene Transition Subsystem** gère le chargement asynchrone des niveaux (level streaming) avec un écran de chargement optionnel. Il offre une interface simple pour déclencher une transition, afficher une progression, et réagir à la fin du chargement.
 
 - **Type** : Game Instance Subsystem — il persiste pendant toute la durée de vie du jeu, y compris entre les changements de niveau.
-- **Cycle de vie** : Créé au lancement du jeu, détruit à la fermeture. Jamais recréé entre les niveaux.
+- **Cycle de vie** : créé au démarrage du jeu, détruit uniquement à la fermeture.
+- **Fonctionnalités principales** :
+  - Chargement non-bloquant d'un niveau via level streaming
+  - Affichage automatique d'un widget de chargement (écran de transition)
+  - Suivi de la progression du chargement en temps réel
+  - Déchargement automatique des anciens niveaux streamés
+  - Trois événements Blueprint pour piloter les animations UI (début, progression, fin)
+- **Dépendances** : un **Widget Blueprint** (WBP) pour l'écran de chargement, et des **Soft Object References** vers les niveaux à charger.
 
-**Fonctionnalités principales :**
-
-- Chargement asynchrone d'un niveau via une référence Soft Object
-- Affichage d'un widget de chargement personnalisable (Widget Blueprint)
-- Notification de progression en temps réel (0 % → 100 %)
-- Déchargement automatique des niveaux précédents pour économiser la mémoire
-- Rend le nouveau niveau visible automatiquement à la fin du chargement
-
-**Dépendances et assets à connaître :**
-
-- Un **Widget Blueprint** (WBP) pour l'écran de chargement — ce widget doit gérer ses propres animations d'apparition et de disparition
-- Des **Soft Object References** vers les niveaux (maps) du projet — configurables dans un Data Table ou en variable Blueprint
+> Le widget de chargement n'est pas détruit par le subsystem. Il doit gérer lui-même son animation de sortie (fade out) et sa destruction, par exemple en répondant à l'événement **OnLoadingFinished**.
 
 ---
 
 ## Accéder au subsystem dans un Blueprint
 
-1. Dans votre Event Graph, faites un clic droit et cherchez le node **Get Scene Transition Subsystem**.
-2. Le node retourne automatiquement l'instance unique du subsystem liée au Game Instance en cours.
-3. Stockez la référence dans une variable locale si vous l'utilisez plusieurs fois dans le même graphe.
+1. Dans l'Event Graph du Blueprint, ajoutez un node **Get Game Instance**.
+2. Tirez depuis la sortie et cherchez **Get Scene Transition Subsystem** (catégorie *Subsystems*).
+3. Le pin de sortie donne la référence unique au subsystem.
 
 ```
 Event BeginPlay
+    → Get Game Instance
     → Get Scene Transition Subsystem
-        Return Value → (variable) TransitionSubsystem
+    → (stocker dans une variable pour réutilisation)
 ```
 
-> **Note :** Comme c'est un Game Instance Subsystem, la même instance est accessible depuis n'importe quel Blueprint, n'importe quel niveau. Il n'y a pas besoin de la recréer ou de la chercher dans le monde.
+> Il n'existe qu'une seule instance du subsystem par Game Instance. Tous les Blueprints accèdent au même objet.
 
 ---
 
-## Chargement de niveau asynchrone
+## Chargement asynchrone de niveau
 
 ### Load Level Async
 
-C'est le **node principal** du système. Il déclenche tout le processus de transition : affichage du widget → délai d'une seconde (pour laisser l'animation de fade-in jouer) → chargement asynchrone du niveau → progression → affichage du nouveau niveau → déchargement des anciens niveaux.
+Lance le processus complet de transition vers un nouveau niveau.
 
 | Paramètre | Type | Description |
 |---|---|---|
-| **Level to Load** | Soft Object Reference (World) | La référence Soft vers le niveau à charger. Doit pointer vers un asset Map valide dans le Content Browser. |
-| **Widget Class** | Class Reference (User Widget) | La classe du Widget Blueprint à afficher comme écran de chargement. Peut être `None` si aucun écran de chargement n'est souhaité. |
+| **Level To Load** | Soft Object Reference (World) | Référence "souple" vers le niveau à charger. Doit être défini (non vide). |
+| **Widget Class** | Class Reference (User Widget) | Classe du Widget Blueprint à afficher comme écran de chargement. Peut être vide si aucun écran n'est souhaité. |
+
+**Comportement détaillé :**
+
+1. Si **Level To Load** est vide, le node ne fait rien (un avertissement apparaît dans le log).
+2. Si **Widget Class** est fourni et qu'aucun widget de chargement n'est déjà affiché, le widget est créé et ajouté au viewport avec un Z-Order très élevé (9999) pour rester au-dessus de tout.
+3. L'événement **OnLoadingStarted** est déclenché immédiatement — c'est le moment de lancer l'animation d'entrée (fade in) du widget.
+4. Après un délai de **1 seconde** (pour laisser l'animation d'intro jouer), le chargement effectif commence en arrière-plan.
+5. La progression est mise à jour toutes les **0,1 seconde** via **OnLoadingProgressUpdated**.
+6. Une fois le chargement terminé, le nouveau niveau devient visible et tous les autres niveaux streamés sont déchargés automatiquement.
+7. Lorsque le niveau est affiché à l'écran, **OnLoadingFinished** est déclenché.
+
+**Cas limites :**
+
+- Si **Widget Class** est vide (`None`), le chargement se fait normalement mais sans écran de transition.
+- Si un widget de chargement est déjà actif (appel consécutif rapide), un deuxième widget n'est **pas** créé.
+- Si le niveau est déjà en cache, la progression peut sauter directement à 100 %.
+- Le subsystem ne détruit **pas** le widget. Après **OnLoadingFinished**, la référence interne est simplement effacée. Le widget doit gérer sa propre suppression (par exemple via un **Remove from Parent** après son animation de sortie).
 
 **Utilisation typique :**
 
 ```
-Event (bouton "Jouer")
+Event (ex: bouton "Jouer")
     → Get Scene Transition Subsystem
     → Load Level Async
-        Level to Load: /Game/Maps/Chapter1/Map_Chapter1
+        Level To Load: (Soft Reference vers le niveau cible)
         Widget Class: WBP_LoadingScreen
 ```
-
-**Comportement détaillé :**
-
-1. Le node vérifie que **Level to Load** n'est pas vide. Si la référence est nulle, rien ne se passe (un warning apparaît dans le Output Log).
-2. Si **Widget Class** est fourni et qu'aucun widget de chargement n'est déjà à l'écran, le widget est créé et ajouté au Viewport avec un Z-Order très élevé (9999) — il apparaît au-dessus de tout.
-3. L'événement **On Loading Started** est diffusé immédiatement → utilisez-le pour déclencher l'animation d'apparition de votre widget.
-4. Un délai d'**une seconde** est appliqué avant de lancer le chargement réel. Ce délai permet à l'animation de fade-in de jouer sans saccade.
-5. Le chargement du niveau se fait en streaming non-bloquant (pas de freeze du jeu).
-6. Pendant le chargement, l'événement **On Loading Progress Updated** est diffusé toutes les **0,1 seconde** avec le pourcentage de progression.
-7. Une fois le chargement terminé :
-   - **On Loading Progress Updated** est diffusé une dernière fois avec la valeur `1.0` (100 %).
-   - Le nouveau niveau devient visible.
-   - Tous les niveaux précédemment streamés (sauf le nouveau) sont déchargés automatiquement.
-   - **On Loading Finished** est diffusé → utilisez-le pour déclencher l'animation de disparition de votre widget.
-   - La référence interne au widget est relâchée (le widget doit gérer lui-même son `Remove From Parent` dans son animation de sortie).
-
-**Cas limites :**
-
-- Si **Level to Load** est `None` ou invalide, le node ne fait rien et affiche un warning dans le Output Log.
-- Si **Widget Class** est `None`, la transition se fait sans écran de chargement — les événements sont toujours diffusés normalement.
-- Si un widget de chargement est déjà affiché (appel consécutif rapide), un nouveau widget n'est **pas** créé. Le widget existant reste à l'écran.
-- Si le niveau est déjà en cache (chargé précédemment), la progression peut sauter directement à 100 %. Le subsystem normalise ce cas : la valeur -1 retournée par le moteur est convertie en `1.0` (100 %).
-- La variable **Current Level** est mise à jour uniquement après un chargement réussi.
-
-> **Important :** Le widget de chargement doit gérer sa propre suppression du Viewport. Le subsystem relâche sa référence interne après `On Loading Finished`, mais ne détruit pas le widget. Bindez-vous à **On Loading Finished** dans votre widget pour lancer une animation de fade-out, puis appelez **Remove From Parent** à la fin de cette animation.
 
 ---
 
 ## Requêtes d'état
 
-| Node | Type de retour | Description |
+| Node | Retour | Description |
 |---|---|---|
-| **Current Level** (variable) | Soft Object Reference (World) | Référence vers le dernier niveau chargé avec succès via ce subsystem. Vaut `None` si aucun niveau n'a encore été chargé. Accessible en lecture seule depuis les Blueprints. |
+| **Current Level** (variable, lecture seule) | Soft Object Reference (World) | Référence vers le dernier niveau chargé avec succès. Vaut `None` tant qu'aucun chargement n'a été effectué. Mis à jour au moment où le chargement se termine (avant que le niveau ne soit rendu visible). |
 
-**Utilisation :**
-
-```
-Get Scene Transition Subsystem
-    → Get Current Level
-        Return Value → (nom du niveau en cours)
-```
-
-> **Note :** **Current Level** reflète uniquement les niveaux chargés via **Load Level Async**. Si un niveau est chargé par un autre moyen (Open Level, Level Streaming Volume, etc.), cette variable ne sera pas mise à jour.
+> Utilisez **Current Level** pour savoir quel niveau est actuellement actif, par exemple pour vérifier si le joueur revient d'un minigame vers le niveau du chapitre en cours.
 
 ---
 
 ## Événements (Delegates)
 
-Pour se binder à un événement du subsystem :
+### Se binder à un événement
 
-1. Obtenez la référence au subsystem via **Get Scene Transition Subsystem**.
-2. Tirez un fil depuis la pin du subsystem et cherchez l'événement souhaité (ex : **Assign On Loading Started**).
-3. Créez un **Custom Event** et connectez-le au pin delegate.
+1. Obtenez la référence au subsystem (voir section précédente).
+2. Tirez depuis la référence et cherchez le nom de l'événement (ex : **Assign On Loading Finished**).
+3. Connectez un **Custom Event** au pin rouge de l'Event Dispatcher.
+
+Ou bien, dans le **Event Graph**, glissez la variable du subsystem, cliquez droit et sélectionnez **Bind Event to OnLoadingFinished** (par exemple).
 
 ### Tableau des événements
 
 | Événement | Quand il se déclenche | Paramètre(s) |
 |---|---|---|
-| **On Loading Started** | Immédiatement après l'appel à **Load Level Async**, avant le délai d'une seconde et avant le chargement réel. | Aucun |
-| **On Loading Progress Updated** | Toutes les 0,1 seconde pendant le chargement, et une dernière fois à la fin avec la valeur 1.0. | **Percent** (Float) : progression entre 0.0 et 1.0 |
-| **On Loading Finished** | Quand le chargement est terminé, le niveau est visible et les anciens niveaux sont en cours de déchargement. | Aucun |
+| **On Loading Started** | Immédiatement après l'appel à **Load Level Async**, avant le début du chargement effectif. | Aucun |
+| **On Loading Progress Updated** | Toutes les 0,1 seconde pendant le chargement, puis une dernière fois à 100 % garanti à la fin. | `Percent` (Float) — progression de 0.0 à 1.0 |
+| **On Loading Finished** | Lorsque le nouveau niveau est chargé **et** visible à l'écran. | Aucun |
 
-### Exemple de binding dans un Widget Blueprint
+**Chronologie des événements :**
 
+```mermaid
+sequenceDiagram
+    participant BP as Blueprint appelant
+    participant S as SceneTransitionSubsystem
+    participant W as Widget de chargement
+
+    BP->>S: Load Level Async
+    S->>W: Crée et affiche le widget
+    S-->>BP: OnLoadingStarted
+    Note over S: Délai 1 seconde (animation intro)
+    S->>S: Début du streaming
+    loop Toutes les 0.1s
+        S-->>BP: OnLoadingProgressUpdated(Percent)
+    end
+    S->>S: Streaming terminé
+    S-->>BP: OnLoadingProgressUpdated(1.0)
+    Note over S: Ancien(s) niveau(x) déchargé(s)
+    S->>S: Nouveau niveau visible
+    S-->>BP: OnLoadingFinished
+    Note over W: Le widget gère sa propre sortie
 ```
-Event Construct
-    → Get Scene Transition Subsystem
-    → Assign On Loading Progress Updated
-        → Custom Event "UpdateProgressBar"
-            Percent → Set Progress Bar Percent (ProgressBar_Loading)
 
-    → Assign On Loading Finished
-        → Custom Event "FadeOutAndClose"
-            → Play Animation (Anim_FadeOut)
-            → (à la fin de l'animation) Remove From Parent
+> **Important** : Le dernier **OnLoadingProgressUpdated** avec `Percent = 1.0` est toujours envoyé, même si le polling normal n'a pas eu le temps d'atteindre 100 %. Cela garantit que votre barre de progression affiche bien 100 % avant la fin.
+
+---
+
+## Cycle de vie interne d'un chargement
+
+Ce diagramme montre le flux interne complet, du lancement au nettoyage :
+
+```mermaid
+flowchart LR
+    A["Load Level Async\n(Blueprint)"] --> B{Level valide ?}
+    B -- Non --> Z[⚠️ Log Warning\nRetour immédiat]
+    B -- Oui --> C[Créer Widget\nsi WidgetClass fourni]
+    C --> D[Broadcast\nOnLoadingStarted]
+    D --> E["Délai 1s\n(animation intro)"]
+    E --> F[LoadStreamLevel\nnon-bloquant]
+    F --> G["Polling 0.1s\nOnLoadingProgressUpdated"]
+    G --> H{Chargement\nterminé ?}
+    H -- Non --> G
+    H -- Oui --> I[CurrentLevel mis à jour\nBroadcast 100%]
+    I --> J[Afficher nouveau niveau\nDécharger anciens niveaux]
+    J --> K[Niveau visible]
+    K --> L[Broadcast\nOnLoadingFinished]
+    L --> M[Référence widget\neffacée]
 ```
-
-> **Conseil :** Bindez vos événements dans le **Event Construct** de votre widget de chargement. Comme le widget est créé par le subsystem juste avant de diffuser **On Loading Started**, vos bindings seront actifs à temps.
-
-> **Attention :** Le subsystem ne détruit pas le widget après la transition. Si votre widget ne s'auto-détruit pas (via `Remove From Parent`), il restera à l'écran indéfiniment.
 
 ---
 
 ## Exemples de scénarios courants
 
-### 1. Transition depuis un menu principal vers un chapitre
+### 1. Transition vers un chapitre depuis le menu principal
 
-```
-Event "Bouton Nouveau Chapitre" Clicked
-    → Get Scene Transition Subsystem
-    → Load Level Async
-        Level to Load: SoftRef_Map_Chapter1 (variable)
-        Widget Class: WBP_LoadingScreen
-```
+Le joueur clique sur "Nouvelle Partie" ou "Continuer" et le jeu charge le niveau du premier chapitre.
 
-### 2. Transition entre deux scènes du Visual Novel
-
-```
-Event "Fin du dialogue"
-    → Get Scene Transition Subsystem
-    → Load Level Async
-        Level to Load: NextSceneLevel (variable passée par le système de dialogue)
-        Widget Class: WBP_TransitionFade
+```mermaid
+flowchart LR
+    A[Bouton Nouvelle Partie\nOnClicked] --> B[Get Scene\nTransition Subsystem]
+    B --> C["Load Level Async\nLevel: Map_Chapter1\nWidget: WBP_LoadingScreen"]
 ```
 
-### 3. Widget de chargement avec barre de progression
+### 2. Barre de progression dans le widget de chargement
 
-Dans le Widget Blueprint **WBP_LoadingScreen** :
+Le Widget Blueprint de chargement se bind à l'événement de progression pour mettre à jour une Progress Bar.
 
-```
-Event Construct
-    → Get Scene Transition Subsystem
-    → Assign On Loading Progress Updated
-        → Custom Event "OnProgress"
-            Percent → Set Percent (ProgressBar)
-            Percent → Format Text ("{0}%", Percent × 100)
-                   → Set Text (Text_Percentage)
+```mermaid
+sequenceDiagram
+    participant W as WBP_LoadingScreen
+    participant S as SceneTransitionSubsystem
 
-    → Assign On Loading Finished
-        → Custom Event "OnFinished"
-            → Play Animation (FadeOut)
-            → Delay (durée de l'animation)
-            → Remove From Parent
-```
-
-### 4. Transition vers un minigame sans écran de chargement
-
-```
-Event "Lancer Minigame"
-    → Get Scene Transition Subsystem
-    → Load Level Async
-        Level to Load: SoftRef_Map_Minigame_Fishing
-        Widget Class: None
+    W->>S: Bind Event to OnLoadingProgressUpdated
+    W->>S: Bind Event to OnLoadingFinished
+    Note over W: Event Construct
+    S-->>W: OnLoadingProgressUpdated(0.3)
+    W->>W: Set Progress Bar Percent = 0.3
+    S-->>W: OnLoadingProgressUpdated(0.7)
+    W->>W: Set Progress Bar Percent = 0.7
+    S-->>W: OnLoadingProgressUpdated(1.0)
+    W->>W: Set Progress Bar Percent = 1.0
+    S-->>W: OnLoadingFinished
+    W->>W: Play Animation (Fade Out)
+    W->>W: Remove From Parent
 ```
 
-> **Note :** Sans widget, la transition est "brute" — le joueur voit le niveau apparaître dès qu'il est chargé. Utile pour les petits niveaux qui chargent quasi instantanément.
+> Dans le widget, bindez les événements dans **Event Construct** plutôt que dans BeginPlay, car le widget est déjà en viewport quand **OnLoadingStarted** est diffusé.
 
-### 5. Vérifier le niveau en cours avant de charger
+### 3. Lancement d'un minigame depuis un chapitre
 
+Le **VN Chapter Subsystem** déclenche un minigame qui se joue dans son propre niveau. À la fin du minigame, le joueur revient au niveau du chapitre.
+
+```mermaid
+sequenceDiagram
+    participant C as VNChapterSubsystem
+    participant S as SceneTransitionSubsystem
+
+    Note over C: Début du minigame
+    C->>S: Load Level Async(Map_FrameBreaker, WBP_Loading)
+    S-->>C: OnLoadingFinished
+    Note over C: Le joueur joue le minigame...
+    Note over C: Fin du minigame → retour au chapitre
+    C->>S: Load Level Async(Map_Chapter1, WBP_Loading)
+    S-->>C: OnLoadingFinished
+    C->>C: Vérifie CurrentLevel == niveau du chapitre
+    Note over C: Reprend la progression du chapitre
 ```
-Event "Changer de scène"
-    → Get Scene Transition Subsystem
-    → Get Current Level
-    → Not Equal (Current Level, NiveauCible)
-        → Branch
-            True → Load Level Async
-                Level to Load: NiveauCible
-                Widget Class: WBP_LoadingScreen
-            False → (ne rien faire, déjà sur ce niveau)
+
+> Le **VNChapterSubsystem** se bind automatiquement à **OnLoadingFinished** dès son initialisation pour détecter le retour au niveau du chapitre après un minigame.
+
+### 4. Transition sans écran de chargement
+
+Pour un chargement rapide (petit niveau, déjà en cache), il est possible de ne pas fournir de widget.
+
+```mermaid
+flowchart LR
+    A[Événement déclencheur] --> B[Get Scene\nTransition Subsystem]
+    B --> C["Load Level Async\nLevel: Map_SmallScene\nWidget: None"]
+    C --> D[OnLoadingStarted]
+    D --> E["Chargement rapide\n(pas de widget visible)"]
+    E --> F[OnLoadingFinished]
 ```
 
----
+> Sans widget, la transition peut provoquer un bref gel visuel si le niveau n'est pas trivial. Préférez toujours un écran de chargement pour les niveaux conséquents.
 
-## Erreurs courantes et solutions
+### 5. Réaction à la fin du chargement dans un Level Blueprint
 
-### Le widget de chargement reste à l'écran après la transition
+Un Level Blueprint peut réagir à l'arrivée dans le niveau pour déclencher une cinématique ou un dialogue.
 
-Le subsystem ne supprime pas le widget du Viewport. Bindez-vous à **On Loading Finished** dans votre widget et appelez **Remove From Parent** après votre animation de sortie. Si vous n'avez pas d'animation, appelez `Remove From Parent` directement dans le callback.
-
-### La barre de progression saute directement à 100 %
-
-Si le niveau est petit ou déjà en cache mémoire, le chargement peut être quasi instantané. La valeur de progression passe de -1 (complété) à 1.0 en une seule frame. C'est un comportement normal. Ajoutez une animation minimale (ex : un spinner) en complément de la barre de progression pour que la transition reste visuellement fluide.
-
-### Rien ne se passe quand j'appelle Load Level Async
-
-Vérifiez dans le Output Log s'il y a le warning `"LoadLevelAsync : Empty level reference!"`. Cela signifie que la pin **Level to Load** est vide ou que la Soft Reference ne pointe vers aucun asset. Assurez-vous que votre variable Soft Object Reference est bien assignée dans les détails du Blueprint ou via un Data Table.
-
-### Le niveau précédent n'est pas déchargé
-
-Le déchargement est automatique : à la fin du chargement, tous les niveaux streamés sauf le nouveau sont déchargés. Cependant, si un niveau a été chargé via **Open Level** (et non via ce subsystem), il fait partie du niveau persistant et n'est pas affecté par le déchargement automatique. Utilisez exclusivement **Load Level Async** pour les transitions gérées par ce subsystem.
-
-### Un double appel rapide crée un comportement inattendu
-
-Le subsystem ne gère pas de file d'attente. Si vous appelez **Load Level Async** deux fois de suite, les deux chargements se lancent en parallèle, ce qui peut causer des conflits. Désactivez le bouton ou l'événement déclencheur après le premier appel, et réactivez-le dans le callback de **On Loading Finished**.
+```mermaid
+flowchart LR
+    A[Event BeginPlay\nLevel Blueprint] --> B[Get Scene\nTransition Subsystem]
+    B --> C[Bind to\nOnLoadingFinished]
+    C --> D{OnLoadingFinished\ndéclenché}
+    D --> E["Lancer cinématique\nou dialogue d'intro"]
+```
 
 ---
 
@@ -256,4 +264,4 @@ Le subsystem ne gère pas de file d'attente. Si vous appelez **Load Level Async*
 | Loading Events | **On Loading Started** | Event (Delegate) |
 | Loading Events | **On Loading Finished** | Event (Delegate) |
 | Loading Events | **On Loading Progress Updated** | Event (Delegate) |
-| État | **Current Level** | Variable (Read Only) |
+| — | **Current Level** | Variable (Read Only) |
