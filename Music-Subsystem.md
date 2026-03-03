@@ -8,58 +8,53 @@
    - [FMusicTrackData](#fmusictrackdata)
    - [FMusicSaveState](#fmusicsavestate)
 4. [Lecture de musique](#lecture-de-musique)
-5. [Crossfade entre pistes](#crossfade-entre-pistes)
-6. [Contrôle du volume](#contrôle-du-volume)
-7. [Paramètres MetaSound](#paramètres-metasound)
-8. [Requêtes d'état](#requêtes-détat)
-9. [Sauvegarde et chargement](#sauvegarde-et-chargement)
-10. [Événements (Delegates)](#événements-delegates)
-11. [Exemples de scénarios courants](#exemples-de-scénarios-courants)
-12. [Erreurs courantes et solutions](#erreurs-courantes-et-solutions)
-13. [Référence rapide des nodes](#référence-rapide-des-nodes)
+5. [Contrôle du volume](#contrôle-du-volume)
+6. [Paramètres MetaSound](#paramètres-metasound)
+7. [Requêtes d'état](#requêtes-détat)
+8. [Sauvegarde et chargement](#sauvegarde-et-chargement)
+9. [Événements (Delegates)](#événements-delegates)
+10. [Exemples de scénarios courants](#exemples-de-scénarios-courants)
+11. [Référence rapide des nodes](#référence-rapide-des-nodes)
 
 ---
 
 ## Présentation
 
-Le **Music Subsystem** est le système central de gestion de la musique de fond du projet. Il contrôle la lecture, le volume, les transitions entre pistes et la persistance de l'état audio entre les sessions de jeu.
+Le **Music Subsystem** est le service central de gestion de la musique de fond du jeu. Il gère la lecture, les transitions et la persistance de l'état musical à travers l'ensemble du projet.
 
-- **Type** : GameInstance Subsystem — il persiste entre les changements de niveaux et n'est détruit qu'à la fermeture du jeu.
-- **Cycle de vie** : Créé automatiquement au démarrage de la GameInstance. À l'initialisation, il charge les préférences audio sauvegardées (volume, paramètres). À la destruction, il sauvegarde automatiquement l'état courant.
+- **Type** : Game Instance Subsystem — il persiste entre les niveaux et n'est détruit qu'à la fermeture du jeu.
+- **Cycle de vie** : Créé automatiquement au démarrage de la Game Instance. À l'initialisation, il charge le volume et les paramètres sauvegardés. À la destruction, il sauvegarde l'état courant.
 
 **Fonctionnalités principales :**
 
-- Lancer et arrêter une musique avec fondu (fade in / fade out)
-- Crossfade fluide entre deux pistes
-- Pause et reprise de la lecture
-- Contrôle du volume maître
-- Pilotage de paramètres MetaSound (intensité, transitions intro/boucle, etc.)
-- Sauvegarde et restauration de l'état musical (volume, paramètres, piste en cours)
-- Événements Blueprint pour réagir aux changements de piste, volume, fade et état de lecture
+- Lecture de musique avec fade in/out
+- Crossfade entre deux pistes
+- Contrôle du volume maître avec application en temps réel
+- Contrôle de paramètres MetaSound (float et triggers)
+- Pause et reprise de lecture
+- Sauvegarde/restauration de l'état musical (volume, paramètres, piste en cours)
 
 **Assets et dépendances :**
 
-- **Sound Wave** : fichier audio simple (.wav importé)
-- **Sound Cue** : graphe audio avec logique de lecture
-- **MetaSound Source** : graphe MetaSound avec paramètres pilotables en temps réel
-- Le système accepte n'importe lequel de ces trois types pour le champ Sound d'une piste
+- Les pistes musicales sont des assets **Sound Wave**, **Sound Cue** ou **MetaSound Source** référencés via la structure `FMusicTrackData`.
+- Les sauvegardes utilisent un slot dédié `"MusicSettings"`, séparé de la sauvegarde principale du jeu.
 
 ---
 
 ## Accéder au subsystem dans un Blueprint
 
-1. Dans le Event Graph, ajoutez un node **Get Game Instance**.
-2. Tirez un fil depuis la sortie et cherchez **Get Music Subsystem** (ou **Get Subsystem** puis sélectionnez *Music Subsystem*).
-3. Le node retourne une référence unique au subsystem. Stockez-la dans une variable si vous l'utilisez souvent.
+1. Dans l'Event Graph, faites un clic droit et cherchez le node **Get Game Instance**.
+2. Tirez un fil depuis la sortie et cherchez **Get Music Subsystem** (ou **Get Subsystem → Music Subsystem**).
+3. Stockez la référence dans une variable locale ou utilisez-la directement.
 
 ```
 Event BeginPlay
     → Get Game Instance
     → Get Music Subsystem
-        Return Value → (variable MusicSub)
+        Retour: Music Subsystem (référence)
 ```
 
-> Le Music Subsystem est un **singleton** lié à la GameInstance. Tous les Blueprints accèdent à la même instance. Les changements faits depuis un Blueprint sont immédiatement visibles partout.
+> L'instance est **unique et globale** : tous les Blueprints accèdent au même subsystem, quel que soit le niveau chargé.
 
 ---
 
@@ -67,38 +62,40 @@ Event BeginPlay
 
 ### FMusicTrackData
 
-Configuration d'une piste musicale. Utilisée comme entrée pour les nodes de lecture et de crossfade.
+Configuration d'une piste musicale. Utilisée comme entrée pour les nodes de lecture.
 
 | Champ | Type | Description | Valeur par défaut |
-|-------|------|-------------|-------------------|
-| **Sound** | Sound Base (référence) | L'asset audio à jouer. Accepte un Sound Wave, Sound Cue ou MetaSound Source. | `None` |
-| **Track Name** | Name | Identifiant unique de la piste. Sert de clé pour la sauvegarde et les logs. | `None` |
-| **Base Volume** | Float (0.0 – 1.0) | Volume de base de cette piste, avant application du volume maître. | `1.0` |
-| **bLoop** | Boolean | Si activé, la piste boucle indéfiniment. Pour les MetaSound, le paramètre `Looping` est aussi transmis au graphe. | `true` |
+|---|---|---|---|
+| **Sound** | Sound Base (référence) | L'asset audio à jouer (Sound Wave, Sound Cue ou MetaSound Source) | `None` |
+| **Track Name** | Name | Identifiant unique de la piste (utilisé pour la sauvegarde et le debug) | `None` |
+| **Base Volume** | Float (0.0 – 1.0) | Volume de base de la piste, avant application du volume maître | `1.0` |
+| **bLoop** | Boolean | Si la piste doit boucler | `true` |
 
 **Créer une FMusicTrackData dans un Blueprint :**
 
-- **En ligne (Make)** : Utilisez le node **Make MusicTrackData**. Remplissez chaque pin directement.
-- **En variable** : Créez une variable de type *Music Track Data* dans votre Blueprint et configurez-la dans les Details.
-- **En Data Table** : Créez un Data Table avec la structure *MusicTrackData* dans le Content Browser pour gérer toutes vos pistes en un seul endroit.
+- **En inline** : Sur un node comme **Play Music**, dépliez le pin `Track Data` pour accéder aux champs individuels.
+- **En variable** : Créez une variable de type `Music Track Data`, configurez-la dans le panneau Details, et branchez-la.
+- **En Data Table** : Créez un Data Table avec le type de ligne `MusicTrackData` dans le Content Browser.
 
-> Le champ **Sound** est obligatoire. Si il est vide (`None`), le subsystem refuse la lecture et affiche un warning dans les logs.
+> Le champ **Sound** est obligatoire. Si aucun asset n'est assigné, la structure est considérée invalide et les nodes de lecture l'ignoreront silencieusement (avec un warning dans le log).
+
+> Pour les assets **MetaSound Source**, le champ **bLoop** est transmis via un paramètre booléen `"Looping"` au MetaSound. Assurez-vous que votre graphe MetaSound expose ce paramètre d'entrée.
 
 ---
 
 ### FMusicSaveState
 
-État sauvegardable du système musical. Généré automatiquement par le subsystem et utilisable pour la restauration manuelle.
+État sauvegardé du système musical. Retournée par **Get Current Save State** et utilisée par les nodes de restauration.
 
 | Champ | Type | Description | Valeur par défaut |
-|-------|------|-------------|-------------------|
-| **Current Track Name** | Name | Nom de la piste qui jouait au moment de la sauvegarde. | `None` |
-| **Master Volume** | Float (0.0 – 1.0) | Niveau du volume maître sauvegardé. | `1.0` |
-| **Playback Time** | Float | Position de lecture en secondes (actuellement toujours `0.0` — reprise depuis le début). | `0.0` |
-| **bWas Playing** | Boolean | Indique si la musique jouait au moment de la sauvegarde. | `false` |
-| **Parameters** | Map (Name → Float) | Tous les paramètres MetaSound stockés (nom → valeur). | Vide |
+|---|---|---|---|
+| **Current Track Name** | Name | Nom de la piste qui jouait au moment de la sauvegarde | `None` |
+| **Master Volume** | Float (0.0 – 1.0) | Niveau du volume maître | `1.0` |
+| **Playback Time** | Float | Position de lecture en secondes (réservé pour usage futur, actuellement `0.0`) | `0.0` |
+| **bWas Playing** | Boolean | Si la musique était en cours de lecture au moment de la sauvegarde | `false` |
+| **Parameters** | Map (Name → Float) | État des paramètres MetaSound (nom → valeur) | Vide |
 
-> Le champ **Playback Time** est prévu pour une future fonctionnalité de reprise à la position exacte. Pour l'instant, la musique restaurée reprend toujours du début.
+> Le champ **Playback Time** est stocké mais vaut toujours `0.0` dans la version actuelle. La reprise de lecture redémarre donc depuis le début de la piste.
 
 ---
 
@@ -106,51 +103,38 @@ Configuration d'une piste musicale. Utilisée comme entrée pour les nodes de le
 
 ### Play Music
 
-Lance la lecture d'une piste musicale avec fondu d'entrée optionnel.
+Lance la lecture d'une piste musicale, avec un fade in optionnel. Si une musique joue déjà, elle est **arrêtée immédiatement** avant le lancement de la nouvelle piste.
 
 | Paramètre | Type | Description |
-|-----------|------|-------------|
-| **Track Data** | Music Track Data (struct) | Configuration complète de la piste à jouer. |
-| **Fade In Duration** | Float | Durée du fondu d'entrée en secondes. `0` pour un démarrage immédiat. |
+|---|---|---|
+| **Track Data** | FMusicTrackData | Configuration de la piste à jouer |
+| **Fade In Duration** | Float | Durée du fondu d'entrée en secondes (`0.0` = lecture immédiate) |
 
 ```
 Event BeginPlay
     → Get Music Subsystem
     → Play Music
-        Track Data: (Make MusicTrackData)
-            Sound: SW_MainTheme
-            Track Name: "MainTheme"
-            Base Volume: 0.8
-            bLoop: true
+        Track Data: (Sound: MS_MusiqueMenu, Track Name: "MenuTheme", Base Volume: 0.8, bLoop: true)
         Fade In Duration: 2.0
 ```
 
-**Comportement :**
+**Comportement et cas limites :**
 
-- Si une musique est déjà en lecture, elle est **stoppée immédiatement** (sans fondu) avant de lancer la nouvelle.
-- Si un fondu est demandé, le volume démarre à 0 et monte progressivement.
-- L'asset Sound est configuré automatiquement en non-spatialisé (son 2D global).
-- Pour les Sound Wave, la propriété de boucle est appliquée sur l'asset. Pour les MetaSound, le paramètre booléen `Looping` est envoyé au graphe.
+- Si `Track Data` est invalide (pas de Sound), le node n'a aucun effet et un warning est émis dans le log.
+- Si une piste joue déjà, elle est arrêtée sans fade (coupe nette), puis la nouvelle piste démarre avec le fade in demandé.
+- Le fade in part de 0% à 100% du volume final sur la durée spécifiée.
 
-**Formule du volume appliqué :**
-
-```
-Volume final = BaseVolume × MasterVolume × FadeMultiplier
-```
-
-Où `FadeMultiplier` varie de `0.0` à `1.0` pendant le fondu.
-
-> Si la piste n'a pas de **Sound** assigné, le node ne fait rien et un warning apparaît dans les logs.
+> Pour une transition douce entre deux pistes, utilisez **Crossfade To** plutôt que **Play Music**.
 
 ---
 
 ### Stop Music
 
-Arrête la musique en cours avec fondu de sortie optionnel.
+Arrête la musique en cours avec un fade out optionnel.
 
 | Paramètre | Type | Description |
-|-----------|------|-------------|
-| **Fade Out Duration** | Float | Durée du fondu de sortie en secondes. `0` pour un arrêt immédiat. |
+|---|---|---|
+| **Fade Out Duration** | Float | Durée du fondu de sortie en secondes (`0.0` = arrêt immédiat) |
 
 ```
 → Get Music Subsystem
@@ -158,17 +142,42 @@ Arrête la musique en cours avec fondu de sortie optionnel.
     Fade Out Duration: 1.5
 ```
 
-**Comportement :**
+**Comportement et cas limites :**
 
-- Si aucune musique ne joue, le node ne fait rien.
-- Avec un fondu, le volume descend progressivement puis la lecture s'arrête automatiquement.
-- Sans fondu (`0`), l'arrêt est immédiat et l'événement **On Music Play State Changed** est déclenché.
+- Si aucune musique ne joue, le node n'a aucun effet.
+- Avec un fade out, la musique s'arrête automatiquement une fois le fondu terminé. L'événement **On Music Fade Complete** est émis à la fin.
+- Avec une durée de `0.0`, l'arrêt est instantané et l'événement **On Music Play State Changed** est émis immédiatement avec `false`.
+
+---
+
+### Crossfade To
+
+Effectue une transition progressive (crossfade) entre la piste en cours et une nouvelle piste : l'ancienne piste diminue en volume pendant que la nouvelle monte.
+
+| Paramètre | Type | Description |
+|---|---|---|
+| **New Track Data** | FMusicTrackData | Configuration de la nouvelle piste |
+| **Crossfade Duration** | Float | Durée du crossfade en secondes (défaut : `1.0`) |
+
+```
+→ Get Music Subsystem
+→ Crossfade To
+    New Track Data: (Sound: MS_MusiqueExploration, Track Name: "Exploration", Base Volume: 0.7, bLoop: true)
+    Crossfade Duration: 2.0
+```
+
+**Comportement et cas limites :**
+
+- Si **aucune musique ne joue**, le crossfade se comporte exactement comme **Play Music** avec la durée de crossfade comme durée de fade in.
+- Si `New Track Data` est invalide, le node n'a aucun effet.
+- Pendant le crossfade, deux Audio Components jouent simultanément. À la fin du crossfade, l'ancien composant est arrêté et le nouveau devient le composant principal.
+- Les événements **On Music Track Changed** et **On Music Fade Complete** sont émis à la fin du crossfade.
 
 ---
 
 ### Pause Music
 
-Met la musique en pause. La position de lecture est conservée.
+Met en pause la musique en cours.
 
 *Aucun paramètre.*
 
@@ -177,16 +186,13 @@ Met la musique en pause. La position de lecture est conservée.
 → Pause Music
 ```
 
-**Comportement :**
-
-- Ne fait rien si aucune musique ne joue.
-- Déclenche **On Music Play State Changed** avec `bIsPlaying = false`.
+**Comportement :** Si aucune musique ne joue, le node n'a aucun effet. Émet **On Music Play State Changed** avec `false`.
 
 ---
 
 ### Resume Music
 
-Reprend la musique après une pause.
+Reprend la lecture de la musique après une pause.
 
 *Aucun paramètre.*
 
@@ -195,44 +201,7 @@ Reprend la musique après une pause.
 → Resume Music
 ```
 
-**Comportement :**
-
-- Ne fait rien si la musique n'est pas en pause.
-- Déclenche **On Music Play State Changed** avec `bIsPlaying = true`.
-
----
-
-## Crossfade entre pistes
-
-### Crossfade To
-
-Effectue une transition fluide entre la piste en cours et une nouvelle piste. Les deux pistes jouent simultanément pendant la transition : l'ancienne baisse en volume, la nouvelle monte.
-
-| Paramètre | Type | Description |
-|-----------|------|-------------|
-| **New Track Data** | Music Track Data (struct) | Configuration de la nouvelle piste. |
-| **Crossfade Duration** | Float | Durée de la transition en secondes. | 
-
-```
-→ Get Music Subsystem
-→ Crossfade To
-    New Track Data: (Make MusicTrackData)
-        Sound: SW_BattleTheme
-        Track Name: "BattleTheme"
-        Base Volume: 1.0
-        bLoop: true
-    Crossfade Duration: 2.0
-```
-
-**Comportement :**
-
-- Si **aucune musique ne joue**, Crossfade To se comporte exactement comme **Play Music** avec un fondu d'entrée de la durée spécifiée.
-- Pendant le crossfade, le volume de l'ancienne piste suit : `BaseVolume × MasterVolume × FadeMultiplier` (FadeMultiplier descend de 1 vers 0).
-- Le volume de la nouvelle piste suit : `(1 - FadeMultiplier) × BaseVolume × MasterVolume`.
-- À la fin du crossfade, l'ancienne piste est stoppée et la nouvelle devient la piste principale.
-- Les événements **On Music Track Changed** et **On Music Fade Complete** sont déclenchés à la fin de la transition.
-
-> Si la création du composant audio de crossfade échoue (cas rare), le système effectue un **Play Music** classique en fallback.
+**Comportement :** N'a d'effet que si la musique est en pause. Émet **On Music Play State Changed** avec `true`.
 
 ---
 
@@ -240,11 +209,11 @@ Effectue une transition fluide entre la piste en cours et une nouvelle piste. Le
 
 ### Set Music Volume
 
-Définit le volume maître de la musique. Affecte immédiatement la piste en cours.
+Définit le volume maître de la musique. S'applique immédiatement à la piste en cours.
 
 | Paramètre | Type | Description |
-|-----------|------|-------------|
-| **Volume** | Float (0.0 – 1.0) | Nouveau niveau de volume maître. Les valeurs hors limites sont clampées. |
+|---|---|---|
+| **Volume** | Float (0.0 – 1.0) | Nouveau niveau de volume maître |
 
 ```
 → Get Music Subsystem
@@ -252,19 +221,16 @@ Définit le volume maître de la musique. Affecte immédiatement la piste en cou
     Volume: 0.5
 ```
 
-**Comportement :**
+La valeur est automatiquement clampée entre `0.0` et `1.0`. Émet l'événement **On Music Volume Changed**.
 
-- La valeur est clampée entre `0.0` et `1.0`.
-- Le volume est appliqué immédiatement au composant audio.
-- Déclenche **On Music Volume Changed** avec la nouvelle valeur.
+**Formule du volume final appliqué à l'Audio Component :**
 
-**Formule du volume final :**
+$$V_{final} = V_{base} \times V_{master} \times F_{fade}$$
 
-```
-Volume final = BaseVolume (de la piste) × MasterVolume × FadeMultiplier
-```
-
-> Pour un slider de volume dans les options, bindez la valeur du slider directement à **Set Music Volume**. Le volume est automatiquement sauvegardé à la fermeture du jeu.
+Où :
+- $V_{base}$ = `Base Volume` de la `FMusicTrackData` en cours
+- $V_{master}$ = volume maître défini par **Set Music Volume**
+- $F_{fade}$ = multiplicateur de fade (0.0 à 1.0), géré automatiquement par le système
 
 ---
 
@@ -273,52 +239,44 @@ Volume final = BaseVolume (de la piste) × MasterVolume × FadeMultiplier
 Retourne le volume maître actuel.
 
 | Retour | Type | Description |
-|--------|------|-------------|
-| **Return Value** | Float | Volume maître actuel (0.0 – 1.0). |
+|---|---|---|
+| **Return Value** | Float | Volume maître (0.0 – 1.0) |
 
-```
-→ Get Music Subsystem
-→ Get Music Volume
-    Return Value → (Float)
-```
+Node **Pure** — utilisable directement dans une expression sans fil d'exécution.
 
 ---
 
 ## Paramètres MetaSound
 
-Ces nodes permettent de piloter des paramètres exposés dans un graphe MetaSound Source. Utile pour contrôler des transitions intro/boucle, des couches d'intensité, ou tout autre paramètre personnalisé.
+Ces nodes permettent de contrôler les paramètres exposés par un graphe MetaSound (intensité, transition intro/boucle, effets, etc.).
 
 ### Set Music Parameter
 
-Définit la valeur d'un paramètre float sur le MetaSound en cours de lecture. La valeur est aussi stockée en mémoire pour la sauvegarde.
+Définit un paramètre float sur le MetaSound en cours de lecture. La valeur est aussi stockée en mémoire pour la sauvegarde et la restauration.
 
 | Paramètre | Type | Description |
-|-----------|------|-------------|
-| **Parameter Name** | Name | Nom exact du paramètre dans le graphe MetaSound. |
-| **Value** | Float | Valeur à assigner au paramètre. |
+|---|---|---|
+| **Parameter Name** | Name | Nom du paramètre MetaSound (doit correspondre exactement au nom dans le graphe) |
+| **Value** | Float | Valeur à assigner |
 
 ```
 → Get Music Subsystem
 → Set Music Parameter
     Parameter Name: "Intensity"
-    Value: 0.75
+    Value: 0.8
 ```
 
-**Comportement :**
-
-- Le paramètre est envoyé immédiatement au composant audio s'il existe.
-- La valeur est stockée dans une map interne. Elle sera restaurée lors d'un chargement d'état sauvegardé.
-- Si aucune musique ne joue, la valeur est quand même stockée et sera appliquée à la prochaine lecture.
+> La valeur est stockée même si aucune musique ne joue. Elle sera appliquée lors de la prochaine lecture ou restauration d'état.
 
 ---
 
 ### Trigger Music Parameter
 
-Déclenche un paramètre de type Trigger dans le MetaSound. Contrairement à Set Music Parameter, un trigger est un événement ponctuel (pas une valeur continue).
+Déclenche un paramètre de type Trigger sur le MetaSound en cours. Utile pour les transitions ponctuelles (ex : passer de l'intro à la boucle).
 
 | Paramètre | Type | Description |
-|-----------|------|-------------|
-| **Parameter Name** | Name | Nom exact du paramètre Trigger dans le graphe MetaSound. |
+|---|---|---|
+| **Parameter Name** | Name | Nom du paramètre Trigger dans le graphe MetaSound |
 
 ```
 → Get Music Subsystem
@@ -326,11 +284,7 @@ Déclenche un paramètre de type Trigger dans le MetaSound. Contrairement à Set
     Parameter Name: "StartLoop"
 ```
 
-**Comportement :**
-
-- Envoie un signal ponctuel au graphe MetaSound.
-- Ne fait rien si aucune musique ne joue.
-- La valeur n'est **pas stockée** (un trigger n'a pas de valeur persistante).
+**Comportement :** Si aucune musique ne joue, le node n'a aucun effet (le trigger est perdu, contrairement à **Set Music Parameter** qui stocke la valeur).
 
 ---
 
@@ -339,71 +293,63 @@ Déclenche un paramètre de type Trigger dans le MetaSound. Contrairement à Set
 Récupère la valeur stockée d'un paramètre MetaSound.
 
 | Paramètre | Type | Description |
-|-----------|------|-------------|
-| **Parameter Name** | Name | Nom du paramètre à chercher. |
-| **Out Value** | Float (sortie) | Valeur du paramètre si trouvé. |
-
-| Retour | Type | Description |
-|--------|------|-------------|
-| **Return Value** | Boolean | `true` si le paramètre existe, `false` sinon. |
+|---|---|---|
+| **Parameter Name** | Name | Nom du paramètre à lire |
+| **Out Value** | Float (sortie) | Valeur du paramètre |
+| **Return Value** | Boolean | `true` si le paramètre existe, `false` sinon |
 
 ```
 → Get Music Subsystem
 → Get Music Parameter
     Parameter Name: "Intensity"
-    Out Value → (Float)
-    Return Value → (Boolean)
+    → Branch (Return Value)
+        True: utiliser Out Value
+        False: paramètre inconnu
 ```
 
-> Le node retourne les valeurs **stockées en mémoire**, pas celles lues directement depuis le composant audio. Si vous n'avez jamais appelé Set Music Parameter pour ce nom, le retour sera `false`.
+> Ce node retourne la valeur **stockée localement** par le subsystem, pas la valeur lue depuis le MetaSound. Seuls les paramètres définis via **Set Music Parameter** sont disponibles.
 
 ---
 
 ## Requêtes d'état
 
-Ces nodes Pure permettent de vérifier l'état du système musical sans effet de bord.
+Tous ces nodes sont **Pure** (pas de fil d'exécution nécessaire).
 
 | Node | Retour | Description |
-|------|--------|-------------|
-| **Is Music Playing** | Boolean | `true` si une musique joue actuellement (pas en pause, pas stoppée). |
-| **Is Music Paused** | Boolean | `true` si la musique est en pause. |
-| **Is Fading** | Boolean | `true` si un fondu (fade in, fade out ou crossfade) est en cours. |
-| **Get Current Track** | Music Track Data | Retourne la configuration complète de la piste en cours. Si rien ne joue, retourne une structure avec Sound = `None`. |
-| **Get Music Volume** | Float | Volume maître actuel (0.0 – 1.0). |
+|---|---|---|
+| **Is Music Playing** | Boolean | `true` si la musique joue et n'est pas en pause |
+| **Is Music Paused** | Boolean | `true` si la musique est en pause |
+| **Is Fading** | Boolean | `true` si un fade (in, out ou crossfade) est en cours |
+| **Get Current Track** | FMusicTrackData | Retourne les données de la piste en cours (structure vide si rien ne joue) |
+| **Get Music Volume** | Float | Volume maître actuel (0.0 – 1.0) |
 
-```
-→ Get Music Subsystem
-→ Is Music Playing
-    Return Value → Branch
-        True → (musique en cours)
-        False → (silence)
-```
-
-> **Get Current Track** retourne une structure vide (Sound = `None`, Track Name = `None`) quand aucune musique ne joue. Vérifiez **Is Music Playing** en amont ou testez le champ Sound du résultat.
+> **Is Music Playing** retourne `false` quand la musique est en pause, même si l'Audio Component est techniquement actif. Utilisez **Is Music Paused** pour distinguer "pas de musique" de "musique en pause".
 
 ---
 
 ## Sauvegarde et chargement
 
-Le Music Subsystem sauvegarde automatiquement l'état audio à la fermeture et le restaure au démarrage. Les préférences de volume sont donc persistantes entre les sessions. Vous pouvez aussi piloter la sauvegarde manuellement.
+Le système sauvegarde son état dans un slot dédié `"MusicSettings"`, séparé de la sauvegarde principale du jeu. Cela permet de conserver les préférences audio indépendamment de la progression.
 
 **Ce qui est sauvegardé automatiquement :**
-
 - Volume maître
-- Paramètres MetaSound stockés
+- Paramètres MetaSound (map nom → valeur)
 - Nom de la piste en cours
-- État de lecture (jouait ou non)
+- Si la musique jouait
 
-**Ce qui n'est PAS restauré automatiquement :**
+**Ce qui n'est PAS sauvegardé :**
+- L'asset Sound lui-même (seul le nom de la piste est stocké)
+- La position de lecture exacte (toujours `0.0`)
 
-- L'asset Sound lui-même (il faut le fournir via **Restore From Save State With Track**)
-- La position de lecture (la piste reprend depuis le début)
+**Comportement automatique :**
+- À l'**initialisation** du subsystem : le volume et les paramètres sont chargés (sans relancer la lecture).
+- À la **destruction** (fermeture du jeu) : l'état est sauvegardé automatiquement.
 
 ---
 
 ### Save Music State
 
-Sauvegarde l'état courant sur le disque dans le slot `MusicSettings`.
+Force une sauvegarde immédiate de l'état musical sur disque.
 
 *Aucun paramètre.*
 
@@ -412,17 +358,15 @@ Sauvegarde l'état courant sur le disque dans le slot `MusicSettings`.
 → Save Music State
 ```
 
-> La sauvegarde est aussi effectuée **automatiquement** à la destruction du subsystem (fermeture du jeu, changement de GameInstance). Un appel manuel n'est nécessaire que si vous voulez garantir la persistance à un moment précis.
-
 ---
 
 ### Load Music State
 
-Charge l'état sauvegardé depuis le disque et restaure le volume et les paramètres.
+Charge l'état musical depuis le disque et restaure le volume et les paramètres.
 
 | Paramètre | Type | Description |
-|-----------|------|-------------|
-| **bAuto Play** | Boolean | Non utilisé dans cette surcharge (la lecture n'est pas reprise automatiquement car l'asset Sound n'est pas dans la sauvegarde). | 
+|---|---|---|
+| **bAuto Play** | Boolean | Réservé — dans la version actuelle, la lecture n'est jamais relancée par ce node car l'asset Sound n'est pas stocké. Utilisez **Restore From Save State With Track** pour reprendre la lecture. (Défaut : `true`) |
 
 ```
 → Get Music Subsystem
@@ -430,263 +374,213 @@ Charge l'état sauvegardé depuis le disque et restaure le volume et les paramè
     bAuto Play: false
 ```
 
-**Comportement :**
-
-- Restaure **MasterVolume** et les **paramètres MetaSound** stockés.
-- Ne relance **pas** la lecture (pas d'asset Sound dans la sauvegarde).
-- Si aucune sauvegarde n'existe, ne fait rien.
-
-> Pour reprendre la lecture après chargement, utilisez **Restore From Save State With Track** en fournissant l'asset Sound.
-
 ---
 
 ### Get Current Save State
 
-Retourne l'état actuel sous forme de structure **FMusicSaveState** sans écrire sur le disque. Utile pour intégrer l'état musical dans un système de sauvegarde global.
-
-*Aucun paramètre.*
+Retourne une copie de l'état actuel sous forme de `FMusicSaveState`, sans écrire sur disque.
 
 | Retour | Type | Description |
-|--------|------|-------------|
-| **Return Value** | Music Save State | Snapshot de l'état courant. |
+|---|---|---|
+| **Return Value** | FMusicSaveState | Snapshot de l'état courant |
 
-```
-→ Get Music Subsystem
-→ Get Current Save State
-    Return Value → (variable SaveState)
-```
+Node **Pure**. Utile pour stocker temporairement l'état musical avant un changement de contexte (ex : lancer un minigame).
 
 ---
 
 ### Restore From Save State
 
-Restaure le volume et les paramètres depuis un état sauvegardé. Ne reprend **pas** la lecture.
+Restaure le volume et les paramètres depuis un `FMusicSaveState`. **Ne relance pas la lecture** — utiliser la variante avec Track pour cela.
 
 | Paramètre | Type | Description |
-|-----------|------|-------------|
-| **State** | Music Save State | L'état à restaurer. |
-| **bAuto Play** | Boolean | Ignoré dans cette version (pas d'asset Sound). |
+|---|---|---|
+| **State** | FMusicSaveState | L'état à restaurer |
+| **bAuto Play** | Boolean | Ignoré dans cette variante (pas d'asset Sound disponible). Défaut : `true` |
 
 ```
 → Get Music Subsystem
 → Restore From Save State
-    State: (variable SaveState)
-    bAuto Play: true
+    State: (variable FMusicSaveState)
+    bAuto Play: false
 ```
-
-**Comportement :**
-
-- Restaure **MasterVolume** et les **paramètres**.
-- Applique immédiatement le volume au composant audio.
-- Déclenche **On Music Volume Changed**.
-- Ne lance **pas** la lecture (même si `bAutoPlay = true`), car l'asset Sound n'est pas contenu dans le save state.
-
-> Pour relancer la lecture, utilisez **Restore From Save State With Track**.
 
 ---
 
 ### Restore From Save State With Track
 
-Restaure l'état complet et reprend éventuellement la lecture en fournissant l'asset Sound.
+Restaure l'état complet **et** reprend la lecture si la musique jouait au moment de la sauvegarde.
 
 | Paramètre | Type | Description |
-|-----------|------|-------------|
-| **State** | Music Save State | L'état à restaurer. |
-| **Track Data** | Music Track Data | Configuration de la piste avec l'asset Sound. |
-| **bAuto Play** | Boolean | Si `true` **et** que la musique jouait au moment de la sauvegarde, relance la lecture. |
+|---|---|---|
+| **State** | FMusicSaveState | L'état à restaurer |
+| **Track Data** | FMusicTrackData | L'asset audio et la configuration de la piste à relancer |
+| **bAuto Play** | Boolean | Si `true` et que la musique jouait quand l'état a été sauvegardé, la lecture reprend automatiquement. Défaut : `true` |
 
 ```
 → Get Music Subsystem
 → Restore From Save State With Track
-    State: (variable SaveState)
-    Track Data: (Make MusicTrackData)
-        Sound: SW_MainTheme
-        Track Name: "MainTheme"
-        Base Volume: 0.8
-        bLoop: true
+    State: (variable FMusicSaveState sauvée précédemment)
+    Track Data: (Sound: MS_MusiqueMenu, Track Name: "MenuTheme", Base Volume: 0.8, bLoop: true)
     bAuto Play: true
 ```
 
-**Comportement :**
+**Comportement :** Après la restauration, tous les paramètres MetaSound stockés sont ré-appliqués à l'Audio Component.
 
-- Restaure volume et paramètres.
-- Si `bAutoPlay = true` **et** `State.bWasPlaying = true` **et** le Track Data est valide : lance **Play Music** sans fondu, puis réapplique tous les paramètres MetaSound stockés sur le composant audio.
-- Si une de ces conditions n'est pas remplie, seuls le volume et les paramètres sont restaurés, sans lecture.
+> C'est le node à utiliser pour reprendre la musique après un changement de niveau ou un retour de minigame. Combinez-le avec **Get Current Save State** pour capturer/restaurer l'état.
 
 ---
 
 ## Événements (Delegates)
 
-Pour se binder à un événement, tirez un fil depuis le pin du delegate sur le Music Subsystem et choisissez **Bind Event** ou utilisez le node **Assign** dans le Event Graph.
+Pour se connecter à un événement, tirez un fil depuis la référence du Music Subsystem et cherchez **Bind Event to [Nom de l'événement]**. Vous pouvez aussi utiliser **Assign** dans l'Event Graph.
+
+| Événement | Quand il se déclenche | Paramètre(s) |
+|---|---|---|
+| **On Music Track Changed** | Quand la piste en cours change (après Play Music, fin d'un crossfade) | `New Track` : FMusicTrackData — la nouvelle piste |
+| **On Music Volume Changed** | Quand le volume maître est modifié via Set Music Volume ou une restauration d'état | `New Volume` : Float — le nouveau volume (0.0 – 1.0) |
+| **On Music Fade Complete** | Quand un fade (in, out ou crossfade) se termine | *Aucun* |
+| **On Music Play State Changed** | Quand la musique démarre, s'arrête, est mise en pause ou reprend | `bIs Playing` : Boolean — `true` si la musique joue, `false` sinon |
+
+**Exemple de bind :**
 
 ```
 Event BeginPlay
     → Get Music Subsystem
     → Bind Event to On Music Track Changed
-        → (Custom Event: OnTrackChanged)
-            New Track → (utiliser la nouvelle piste)
+        → Custom Event "OnTrackChanged"
+            New Track → (utiliser les données de la piste)
 ```
 
-| Événement | Quand il se déclenche | Paramètre(s) |
-|-----------|----------------------|---------------|
-| **On Music Track Changed** | Quand la piste en cours change (appel de Play Music, fin d'un crossfade). | `New Track` (Music Track Data) — la nouvelle piste. |
-| **On Music Volume Changed** | Quand le volume maître est modifié via Set Music Volume ou une restauration d'état. | `New Volume` (Float) — nouveau volume (0.0 – 1.0). |
-| **On Music Fade Complete** | Quand un fondu (fade in, fade out ou crossfade) se termine. | *Aucun.* |
-| **On Music Play State Changed** | Quand la musique démarre, s'arrête, est mise en pause ou reprend. | `bIs Playing` (Boolean) — `true` si la musique joue, `false` sinon. |
+> L'événement **On Music Play State Changed** est émis avec `false` autant pour un arrêt que pour une pause. Pour distinguer les deux cas, utilisez **Is Music Paused** dans le handler.
 
-**Exemples d'utilisation :**
-
-- **On Music Track Changed** : Mettre à jour un widget affichant le nom de la piste en cours.
-- **On Music Volume Changed** : Synchroniser un slider de volume dans un menu d'options.
-- **On Music Fade Complete** : Enchaîner une action après la fin d'un fondu (lancer un dialogue, changer de niveau).
-- **On Music Play State Changed** : Afficher/masquer une icône de musique dans l'interface.
+> **On Music Fade Complete** est émis à la fin de **tout** type de fade : fade in (Play Music), fade out (Stop Music) et crossfade (Crossfade To).
 
 ---
 
 ## Exemples de scénarios courants
 
-### 1. Musique du menu principal avec fondu d'entrée
+### 1. Lancer la musique du menu principal avec fade in
 
-```
-Event BeginPlay (Widget Menu Principal)
-    → Get Music Subsystem
-    → Play Music
-        Track Data: (Make MusicTrackData)
-            Sound: SW_MenuTheme
-            Track Name: "MenuTheme"
-            Base Volume: 0.7
-            bLoop: true
-        Fade In Duration: 3.0
+```mermaid
+flowchart LR
+    A[Event BeginPlay] --> B[Get Music Subsystem]
+    B --> C["Play Music\nTrack Data: MS_MenuTheme\nFade In Duration: 2.0"]
 ```
 
 ---
 
-### 2. Transition vers la musique de combat
+### 2. Transition de musique entre l'exploration et un dialogue
 
-```
-Event OnBattleStarted
-    → Get Music Subsystem
-    → Crossfade To
-        New Track Data: (Make MusicTrackData)
-            Sound: MS_BattleMusic
-            Track Name: "BattleTheme"
-            Base Volume: 1.0
-            bLoop: true
-        Crossfade Duration: 1.5
-```
+Le joueur entre dans une zone de dialogue : crossfade vers un thème plus calme, puis retour au thème d'exploration à la fin du dialogue.
 
----
-
-### 3. Stopper la musique avant une cinématique
-
-```
-Event OnCinematicStart
-    → Get Music Subsystem
-    → Stop Music
-        Fade Out Duration: 2.0
-    → Bind Event to On Music Fade Complete
-        → (Custom Event: OnFadeOutDone)
-            → Start Cinematic Sequence
+```mermaid
+sequenceDiagram
+    participant W as Widget Dialogue
+    participant S as Music Subsystem
+    
+    Note over W: Début du dialogue
+    W->>S: Get Current Save State
+    S-->>W: FMusicSaveState (stockée en variable)
+    W->>S: Crossfade To (MS_DialogueTheme, 1.5s)
+    
+    Note over W: ... dialogue en cours ...
+    
+    Note over W: Fin du dialogue
+    W->>S: Restore From Save State With Track (State, MS_ExplorationTheme, true)
+    Note over S: Reprend la musique d'exploration
 ```
 
 ---
 
-### 4. Slider de volume dans les options
+### 3. Musique de minigame avec sauvegarde/restauration
 
-```
-Event On Slider Value Changed (VolumeSlider)
-    → Get Music Subsystem
-    → Set Music Volume
-        Volume: (Slider Value)
+Avant de lancer un minigame, sauvegarder l'état musical. Le minigame joue sa propre musique. Au retour, restaurer l'état précédent.
 
-Event Construct (Widget Options)
-    → Get Music Subsystem
-    → Get Music Volume
-        Return Value → Set Slider Value (VolumeSlider)
-```
-
----
-
-### 5. Restaurer la musique après chargement d'une partie
-
-```
-Event On Save Game Loaded
-    → Get Music Subsystem
-    → Restore From Save State With Track
-        State: (SaveData.MusicState)
-        Track Data: (chercher la piste par nom dans une Data Table)
-            Sound: (résultat de la recherche)
-            Track Name: (SaveData.MusicState.CurrentTrackName)
-            Base Volume: 0.8
-            bLoop: true
-        bAuto Play: true
+```mermaid
+sequenceDiagram
+    participant C as Chapter Manager
+    participant S as Music Subsystem
+    participant M as Minigame Manager
+    
+    C->>S: Get Current Save State
+    S-->>C: FMusicSaveState (variable locale)
+    C->>S: Stop Music (0.5s)
+    
+    Note over M: Minigame démarre
+    M->>S: Play Music (MS_MinigameTheme, 0.0)
+    
+    Note over M: Minigame terminé
+    M->>S: Stop Music (0.0)
+    
+    Note over C: Retour au chapitre
+    C->>S: Restore From Save State With Track (SavedState, MS_ChapterTheme, true)
 ```
 
-> Pour retrouver l'asset Sound à partir du nom sauvegardé, utilisez une Data Table de type *MusicTrackData* comme source de vérité. Cherchez la ligne correspondant au **Current Track Name** du save state.
+---
+
+### 4. Slider de volume dans un menu Options
+
+Un widget slider met à jour le volume en temps réel et réagit aux changements externes.
+
+```mermaid
+flowchart LR
+    A[Widget Construct] --> B[Get Music Subsystem]
+    B --> C[Get Music Volume]
+    C --> D["Set Slider Value\n(valeur initiale)"]
+    B --> E["Bind Event to\nOn Music Volume Changed"]
+    E --> F["On Volume Changed\n→ Set Slider Value"]
+    
+    G["On Slider Changed\n(interaction utilisateur)"] --> H[Get Music Subsystem]
+    H --> I["Set Music Volume\nVolume: Slider Value"]
+```
 
 ---
 
-## Erreurs courantes et solutions
+### 5. Contrôler l'intensité musicale via MetaSound pendant un chapitre
 
-### La musique ne joue pas après Play Music
+Le score de Connexion du chapitre influence un paramètre `Intensity` du MetaSound, faisant évoluer l'arrangement musical en temps réel.
 
-**Cause probable** : Le champ **Sound** de la structure Music Track Data est vide (`None`).
-**Solution** : Vérifiez que l'asset Sound Wave, Sound Cue ou MetaSound Source est bien assigné dans le node Make MusicTrackData ou dans votre variable/Data Table.
-
----
-
-### Le crossfade coupe brusquement au lieu de transitionner
-
-**Cause probable** : La **Crossfade Duration** est à `0` ou très faible.
-**Solution** : Utilisez une valeur d'au moins `0.5` secondes. Une durée de `1.0` à `2.0` secondes donne un résultat fluide.
-
----
-
-### Le volume ne se sauvegarde pas entre les sessions
-
-**Cause probable** : Le jeu est fermé de façon anormale (crash, kill du processus) avant que `Deinitialize` ne soit appelé.
-**Solution** : Appelez **Save Music State** manuellement après un changement de volume important (par exemple à la fermeture du menu d'options).
-
----
-
-### Restore From Save State ne relance pas la musique
-
-**Cause probable** : Utilisation de **Restore From Save State** au lieu de **Restore From Save State With Track**.
-**Solution** : Le save state ne contient pas l'asset Sound. Utilisez **Restore From Save State With Track** en fournissant un Music Track Data complet avec l'asset Sound correspondant au nom sauvegardé.
-
----
-
-### Les paramètres MetaSound ne sont pas appliqués après restauration
-
-**Cause probable** : Les paramètres sont restaurés avant que la musique ne joue.
-**Solution** : Utilisez **Restore From Save State With Track** avec `bAutoPlay = true`. Ce node relance la lecture **puis** réapplique tous les paramètres stockés sur le composant audio.
+```mermaid
+sequenceDiagram
+    participant V as VN Chapter Subsystem
+    participant S as Music Subsystem
+    
+    Note over V: Score de Connexion change
+    V->>V: Normaliser le score (-100..+100 → 0.0..1.0)
+    V->>S: Set Music Parameter ("Intensity", 0.75)
+    Note over S: MetaSound ajuste l'arrangement
+    
+    Note over V: Moment clé du scénario
+    V->>S: Trigger Music Parameter ("Climax")
+    Note over S: MetaSound déclenche la transition
+```
 
 ---
 
 ## Référence rapide des nodes
 
 | Catégorie | Node | Type |
-|-----------|------|------|
-| Music | **Play Music** | Callable |
-| Music | **Stop Music** | Callable |
-| Music | **Crossfade To** | Callable |
-| Music | **Pause Music** | Callable |
-| Music | **Resume Music** | Callable |
-| Music | **Set Music Volume** | Callable |
-| Music | **Get Music Volume** | Pure |
-| Music \| Parameters | **Set Music Parameter** | Callable |
-| Music \| Parameters | **Trigger Music Parameter** | Callable |
-| Music \| Parameters | **Get Music Parameter** | Callable |
-| Music | **Is Music Playing** | Pure |
-| Music | **Is Music Paused** | Pure |
-| Music | **Is Fading** | Pure |
-| Music | **Get Current Track** | Pure |
-| Music \| Save | **Save Music State** | Callable |
-| Music \| Save | **Load Music State** | Callable |
-| Music \| Save | **Get Current Save State** | Pure |
-| Music \| Save | **Restore From Save State** | Callable |
-| Music \| Save | **Restore From Save State With Track** | Callable |
-| Music \| Events | **On Music Track Changed** | Event (Delegate) |
-| Music \| Events | **On Music Volume Changed** | Event (Delegate) |
-| Music \| Events | **On Music Fade Complete** | Event (Delegate) |
-| Music \| Events | **On Music Play State Changed** | Event (Delegate) |
+|---|---|---|
+| **Lecture** | Play Music | Callable |
+| **Lecture** | Stop Music | Callable |
+| **Lecture** | Crossfade To | Callable |
+| **Lecture** | Pause Music | Callable |
+| **Lecture** | Resume Music | Callable |
+| **Volume** | Set Music Volume | Callable |
+| **Volume** | Get Music Volume | Pure |
+| **Paramètres** | Set Music Parameter | Callable |
+| **Paramètres** | Trigger Music Parameter | Callable |
+| **Paramètres** | Get Music Parameter | Callable |
+| **État** | Is Music Playing | Pure |
+| **État** | Is Music Paused | Pure |
+| **État** | Is Fading | Pure |
+| **État** | Get Current Track | Pure |
+| **Sauvegarde** | Save Music State | Callable |
+| **Sauvegarde** | Load Music State | Callable |
+| **Sauvegarde** | Get Current Save State | Pure |
+| **Sauvegarde** | Restore From Save State | Callable |
+| **Sauvegarde** | Restore From Save State With Track | Callable |
+| **Événements** | On Music Track Changed | Event (Delegate) |
+| **Événements** | On Music Volume Changed | Event (Delegate) |
+| **Événements** | On Music Fade Complete | Event (Delegate) |
+| **Événements** | On Music Play State Changed | Event (Delegate) |
