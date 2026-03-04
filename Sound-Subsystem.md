@@ -3,19 +3,20 @@
 ## Sommaire
 
 1. [Présentation](#présentation)
-2. [Accéder au subsystem dans un Blueprint](#accéder-au-subsystem-dans-un-blueprint)
-3. [Structures de données](#structures-de-données)
+2. [Configuration audio du projet](#configuration-audio-du-projet)
+3. [Accéder au subsystem dans un Blueprint](#accéder-au-subsystem-dans-un-blueprint)
+4. [Structures de données](#structures-de-données)
    - [FSFXData](#fsxdata)
    - [FSFXTableRow](#fsxtablerow)
    - [FSFXSaveState](#fsfxsavestate)
-4. [Lecture de sons (Playback)](#lecture-de-sons-playback)
-5. [Lecture par nom via DataTable](#lecture-par-nom-via-datatable)
-6. [Contrôle du volume](#contrôle-du-volume)
-7. [Requêtes d'état](#requêtes-détat)
-8. [Sauvegarde et chargement](#sauvegarde-et-chargement)
-9. [Événements (Delegates)](#événements-delegates)
-10. [Exemples de scénarios courants](#exemples-de-scénarios-courants)
-11. [Référence rapide des nodes](#référence-rapide-des-nodes)
+5. [Lecture de sons (Playback)](#lecture-de-sons-playback)
+6. [Lecture par nom via DataTable](#lecture-par-nom-via-datatable)
+7. [Contrôle du volume](#contrôle-du-volume)
+8. [Requêtes d'état](#requêtes-détat)
+9. [Sauvegarde et chargement](#sauvegarde-et-chargement)
+10. [Événements (Delegates)](#événements-delegates)
+11. [Exemples de scénarios courants](#exemples-de-scénarios-courants)
+12. [Référence rapide des nodes](#référence-rapide-des-nodes)
 
 ---
 
@@ -30,6 +31,7 @@ Le **Sound Subsystem** est le service central de gestion des **effets sonores (S
 
 - Lecture de SFX en **2D** (UI, ambiance globale) ou en **3D** (spatialisés à une position dans le monde)
 - Lecture par **nom** via un Data Table centralisé
+- **Spatialisation 3D** avec support d'assets Sound Attenuation (Resonance Audio)
 - **Volume maître SFX** avec persistance automatique entre les sessions
 - **Système de cooldown** par SFX pour éviter le spam sonore
 - **Randomisation** du pitch et du volume pour un rendu naturel
@@ -39,6 +41,38 @@ Le **Sound Subsystem** est le service central de gestion des **effets sonores (S
 
 - Un asset **Sound Wave**, **Sound Cue** ou **MetaSound Source** pour chaque SFX
 - (Optionnel) Un **Data Table** de type `FSFXTableRow` pour utiliser la lecture par nom
+- (Optionnel) Un asset **Sound Attenuation** pour un contrôle avancé de la spatialisation 3D
+- Le plugin **Resonance Audio** activé dans le projet (voir section suivante)
+
+---
+
+## Configuration audio du projet
+
+Le projet utilise **Resonance Audio** comme plugin de spatialisation. Pour que les sons 3D fonctionnent correctement, les deux plugins (Spatialization **et** Reverb) doivent être configurés dans les Project Settings.
+
+### Vérification dans DefaultEngine.ini
+
+Dans la section `[/Script/WindowsTargetPlatform.WindowsTargetSettings]` :
+
+```ini
+SpatializationPlugin=Resonance Audio
+ReverbPlugin=Resonance Audio
+```
+
+> **Les deux lignes sont obligatoires.** Si `ReverbPlugin` est vide, Resonance Audio refuse de spatialiser et les sons 3D seront muets. L'erreur suivante apparaîtra dans la Output Log :
+> `LogResonanceAudio: Error: Resonance Audio requires both Reverb and Spatialization plugins.`
+
+### Vérification dans l'éditeur
+
+1. **Edit > Plugins** : vérifiez que **Resonance Audio** est coché.
+2. **Edit > Project Settings > Platforms > Windows** :
+   - **Spatialization Plugin** = `Resonance Audio`
+   - **Reverb Plugin** = `Resonance Audio`
+
+### Bonnes pratiques pour les assets sonores
+
+- Les sons destinés à être spatialisés en 3D doivent être en **mono** (1 canal). Les sons stéréo ne sont pas correctement spatialisés par le moteur audio.
+- Pour les sons 2D (interface, ambiance globale), le format stéréo est accepté.
 
 ---
 
@@ -66,9 +100,10 @@ Structure de configuration d'un effet sonore. Chaque SFX est décrit par une ins
 | **Pitch Min** | Float (0.1 – 3.0) | Pitch minimum pour la randomisation (1.0 = pitch normal) | `1.0` |
 | **Pitch Max** | Float (0.1 – 3.0) | Pitch maximum pour la randomisation (1.0 = pitch normal) | `1.0` |
 | **Volume Variation** | Float (0.0 – 0.5) | Variation aléatoire du volume appliquée à chaque lecture (± cette valeur) | `0.0` |
-| **Cooldown** | Float (≥ 0.0) | Temps minimum en secondes entre deux lectures de ce SFX (0 = pas de cooldown) | `0.0` |
-| **bIs2D** | Boolean | Si vrai, le SFX est joué en 2D (non spatialisé) par défaut | `true` |
-| **Attenuation Radius** | Float (≥ 0.0) | Rayon d'atténuation pour les sons 3D, en unités Unreal. Modifiable uniquement si `bIs2D` est faux. | `1000.0` |
+| **Cooldown** | Float (>= 0.0) | Temps minimum en secondes entre deux lectures de ce SFX (0 = pas de cooldown) | `0.0` |
+| **bIs2D** | Boolean | Si vrai, le SFX est joué en 2D (non spatialisé). Utilisé par `Play SFX By Name` pour déterminer automatiquement le mode de lecture. | `true` |
+| **Attenuation Radius** | Float (>= 0.0) | Rayon d'atténuation de fallback pour les sons 3D quand aucun asset Attenuation Settings n'est assigné (en unités Unreal). Visible uniquement si `bIs2D` est faux. | `1000.0` |
+| **Attenuation Settings** | Sound Attenuation (référence) | Asset Sound Attenuation optionnel pour un contrôle avancé de la spatialisation 3D (méthode de spatialisation, courbes de distance, absorption atmosphérique, occlusion, etc.). Quand assigné, remplace le fallback Attenuation Radius. Visible uniquement si `bIs2D` est faux. | `None` |
 
 **Créer un FSFXData dans un Blueprint** :
 - **Inline** : Utilisez le pin de type FSFXData directement sur le node de lecture et remplissez chaque champ via les sous-pins.
@@ -76,6 +111,17 @@ Structure de configuration d'un effet sonore. Chaque SFX est décrit par une ins
 - **Data Table** : Créez un Data Table de type `FSFXTableRow` dans le Content Browser (voir section suivante).
 
 > Un **FSFXData** est considéré **invalide** si le champ **Sound** est vide (`None`). Tout appel de lecture avec un SFXData invalide sera ignoré silencieusement.
+
+#### Spatialisation 3D : deux niveaux de configuration
+
+Les sons 3D supportent deux modes d'atténuation, selon que le champ **Attenuation Settings** est renseigné ou non :
+
+| Mode | Quand | Comportement |
+|---|---|---|
+| **Asset Sound Attenuation** | `Attenuation Settings` est assigné | Le subsystem utilise l'asset directement sur l'AudioComponent. Contrôle complet : méthode de spatialisation (Panning, Binaural), courbes d'atténuation, absorption, occlusion, reverb. |
+| **Fallback automatique** | `Attenuation Settings` est `None` | Le subsystem génère une atténuation basique à partir du champ `Attenuation Radius` : spatialisation activée, atténuation linéaire sur la distance spécifiée. |
+
+> **Recommandation** : Pour les sons importants (ambiances, interactions), créez un asset **Sound Attenuation** dans le Content Browser (clic droit > Sounds > Sound Attenuation) et assignez-le. Pour les sons simples (impacts ponctuels), le fallback avec `Attenuation Radius` suffit.
 
 ### FSFXTableRow
 
@@ -86,7 +132,7 @@ Structure de ligne pour un Data Table de SFX. Le **Row Name** du Data Table sert
 | **SFX Data** | FSFXData | Configuration complète du SFX (voir tableau ci-dessus) | (valeurs par défaut de FSFXData) |
 
 **Créer un Data Table de SFX** :
-1. Dans le Content Browser, clic droit → **Miscellaneous** → **Data Table**.
+1. Dans le Content Browser, clic droit > **Miscellaneous** > **Data Table**.
 2. Sélectionnez **SFX Table Row** comme Row Structure.
 3. Ajoutez des lignes en nommant chaque Row Name de façon descriptive (ex : `SFX_ButtonClick`, `SFX_DoorOpen`, `SFX_Footstep`).
 4. Remplissez les champs de la structure FSFXData pour chaque ligne.
@@ -115,8 +161,8 @@ Joue un effet sonore en **2D** (non spatialisé). Le son est entendu partout, sa
 
 ```
 Event (ex: Button Click)
-    → Get Sound Subsystem
-    → Play SFX 2D
+    > Get Sound Subsystem
+    > Play SFX 2D
         SFX Data: (variable ou inline)
 ```
 
@@ -138,8 +184,8 @@ Joue un effet sonore en **3D**, spatialisé à une position dans le monde. Utili
 
 ```
 Event (ex: Hit Impact)
-    → Get Sound Subsystem
-    → Play SFX At Location
+    > Get Sound Subsystem
+    > Play SFX At Location
         SFX Data: (variable ou inline)
         Location: Get Actor Location
 ```
@@ -147,6 +193,7 @@ Event (ex: Hit Impact)
 **Comportement et cas limites** :
 - Utilise un **AudioComponent du pool** (max 16 simultanés). Si le pool est plein et qu'aucun composant n'est disponible, le son n'est **pas joué** et un warning apparaît dans le log.
 - Le AudioComponent est configuré avec spatialisation activée (`bAllowSpatialization = true`).
+- Si un **Attenuation Settings** est assigné dans le FSFXData, il est appliqué tel quel sur l'AudioComponent. Sinon, une atténuation basique est générée à partir d'**Attenuation Radius**.
 - Après un changement de niveau, les composants du pool enregistrés dans l'ancien monde sont recyclés automatiquement.
 
 ### Formules de calcul
@@ -186,8 +233,8 @@ Assigne un Data Table contenant des lignes `FSFXTableRow`. Active les fonctions 
 
 ```
 Event BeginPlay
-    → Get Sound Subsystem
-    → Set SFX Data Table
+    > Get Sound Subsystem
+    > Set SFX Data Table
         Data Table: DT_SFX (référence depuis le Content Browser)
 ```
 
@@ -209,24 +256,23 @@ Récupère la configuration FSFXData d'un SFX depuis le Data Table assigné, san
 
 ### Play SFX By Name
 
-Joue un SFX en le cherchant par nom dans le Data Table.
+Joue un SFX en le cherchant par nom dans le Data Table. Le champ **bIs2D** de l'entrée dans le Data Table détermine automatiquement si le son est joué en 2D ou en 3D.
 
 | Paramètre | Type | Description |
 |---|---|---|
 | **SFX Name** | Name | Nom de la ligne dans le Data Table |
-| **Location** | Vector | Position dans le monde pour les sons 3D (ignoré en 2D) — défaut : `(0, 0, 0)` |
-| **bIs2D** | Boolean *(avancé)* | Si `true`, force la lecture en 2D quel que soit le réglage du Data Table — défaut : `true` |
-
-> Le pin **bIs2D** est masqué par défaut (marqué AdvancedDisplay). Cliquez sur la flèche en bas du node pour le révéler.
+| **Location** | Vector | Position dans le monde pour les sons 3D (ignoré si le SFX est configuré en 2D) — défaut : `(0, 0, 0)` |
 
 **Comportement** :
 - Si le SFX n'est pas trouvé dans le Data Table, un warning est loggé et rien n'est joué.
-- Si `bIs2D` est `true`, appelle **Play SFX 2D** en interne.
-- Si `bIs2D` est `false`, appelle **Play SFX At Location** avec la `Location` fournie.
+- Si `bIs2D` est `true` **dans le Data Table**, appelle **Play SFX 2D** en interne (le paramètre `Location` est ignoré).
+- Si `bIs2D` est `false` **dans le Data Table**, appelle **Play SFX At Location** avec la `Location` fournie.
+
+> **Note** : C'est le champ `bIs2D` configuré dans le Data Table qui détermine le mode de lecture, pas un paramètre de la fonction. Pour forcer un son 3D quel que soit le réglage du Data Table, utilisez **Play SFX By Name At Location**.
 
 ### Play SFX By Name At Location
 
-Joue un SFX par nom, **toujours en 3D** à la position donnée. Raccourci de commodité pour les sons spatialisés.
+Joue un SFX par nom, **toujours en 3D** à la position donnée, quel que soit le réglage `bIs2D` du Data Table. Raccourci de commodité pour les sons spatialisés.
 
 | Paramètre | Type | Description |
 |---|---|---|
@@ -234,7 +280,7 @@ Joue un SFX par nom, **toujours en 3D** à la position donnée. Raccourci de com
 | **Location** | Vector | Position dans le monde où le son sera émis |
 
 **Comportement** :
-- Équivalent à appeler `Play SFX By Name` avec `bIs2D = false`.
+- Appelle directement **Play SFX At Location** en interne, en ignorant le champ `bIs2D` du Data Table.
 - Si le SFX n'est pas trouvé, un warning est loggé.
 
 ---
@@ -335,17 +381,17 @@ flowchart LR
 
 ### Scénario 2 : Jouer un son d'interface lors d'un clic sur un choix de dialogue
 
-Un widget de dialogue joue un SFX 2D quand le joueur sélectionne une réponse.
+Un widget de dialogue joue un SFX 2D quand le joueur sélectionne une réponse. Le champ `bIs2D` du Data Table est configuré à `true` pour cette entrée.
 
 ```mermaid
 flowchart LR
     A["Event On Choice Clicked"] --> B[Get Sound Subsystem]
-    B --> C["Play SFX By Name<br/>SFX Name: SFX_DialogueChoice<br/>bIs2D: true"]
+    B --> C["Play SFX By Name<br/>SFX Name: SFX_DialogueChoice"]
 ```
 
 ### Scénario 3 : Jouer un son 3D sur un événement de carte isométrique
 
-Un élément interactif sur la carte joue un son à sa position quand le joueur interagit.
+Un élément interactif sur la carte joue un son à sa position quand le joueur interagit. Le champ `bIs2D` du Data Table est configuré à `false` pour cette entrée.
 
 ```mermaid
 sequenceDiagram
@@ -356,8 +402,9 @@ sequenceDiagram
     P->>E: Interaction
     E->>E: Get Actor Location
     E->>SS: Play SFX By Name At Location("SFX_Interact", Location)
-    SS->>SS: Data Table lookup → FSFXData
-    SS->>SS: Pool → AudioComponent
+    SS->>SS: Data Table lookup > FSFXData
+    SS->>SS: Attenuation Settings ou fallback Radius
+    SS->>SS: Pool > AudioComponent
     Note over SS: Son 3D spatialisé à la position de l'événement
 ```
 
