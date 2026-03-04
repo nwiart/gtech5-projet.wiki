@@ -39,7 +39,6 @@ Le **Scene Transition Subsystem** gère le chargement asynchrone des niveaux (le
 
 ```
 Event BeginPlay
-    → Get Game Instance
     → Get Scene Transition Subsystem
 ```
 
