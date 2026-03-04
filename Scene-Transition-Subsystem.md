@@ -41,7 +41,6 @@ Le **Scene Transition Subsystem** gère le chargement asynchrone des niveaux (le
 Event BeginPlay
     → Get Game Instance
     → Get Scene Transition Subsystem
-    → (stocker dans une variable pour réutilisation)
 ```
 
 > Il n'existe qu'une seule instance du subsystem par Game Instance. Tous les Blueprints accèdent au même objet.
