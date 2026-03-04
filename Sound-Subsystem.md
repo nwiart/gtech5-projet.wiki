@@ -46,7 +46,7 @@ Le **Sound Subsystem** est le service central de gestion des **effets sonores (S
 
 1. Ouvrez l'Event Graph du Blueprint souhaité.
 2. Faites un clic droit et cherchez le node **Get Sound Subsystem**.
-3. Ce node retourne la référence unique au Sound Subsystem. Stockez-la dans une variable si vous l'utilisez souvent.
+3. Ce node retourne la référence unique au Sound Subsystem.
 
 > Le Sound Subsystem est un **Game Instance Subsystem** : il n'existe qu'en une seule instance et est accessible depuis n'importe quel Blueprint, dans n'importe quel niveau.
 
