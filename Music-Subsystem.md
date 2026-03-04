@@ -44,14 +44,12 @@ Le **Music Subsystem** est le service central de gestion de la musique de fond d
 ## Accéder au subsystem dans un Blueprint
 
 1. Dans l'Event Graph, faites un clic droit et cherchez le node **Get Game Instance**.
-2. Tirez un fil depuis la sortie et cherchez **Get Music Subsystem** (ou **Get Subsystem → Music Subsystem**).
-3. Stockez la référence dans une variable locale ou utilisez-la directement.
+2. Tirez un fil depuis la sortie et cherchez **Get Music Subsystem**.
+3. Utilisez-la directement.
 
 ```
 Event BeginPlay
-    → Get Game Instance
     → Get Music Subsystem
-        Retour: Music Subsystem (référence)
 ```
 
 > L'instance est **unique et globale** : tous les Blueprints accèdent au même subsystem, quel que soit le niveau chargé.
