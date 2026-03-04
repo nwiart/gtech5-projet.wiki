@@ -63,7 +63,6 @@ Assets et dépendances à connaître :
 Event BeginPlay
     → Get Game Instance
     → Get Sound Subsystem
-    → (stocker en variable ou chaîner directement)
 ```
 
 > **Conseil** : Stockez la référence dans une variable locale si vous l'utilisez plusieurs fois dans le même graph. Le subsystem étant un singleton lié au Game Instance, la référence reste valide tant que le jeu tourne.
