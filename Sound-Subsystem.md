@@ -11,18 +11,18 @@
 4. [Lecture de SFX (Playback)](#lecture-de-sfx-playback)
    - [Play SFX 2D](#play-sfx-2d)
    - [Play SFX At Location](#play-sfx-at-location)
-   - [Play SFX By Name](#play-sfx-by-name)
-   - [Play SFX By Name At Location](#play-sfx-by-name-at-location)
-5. [Lecture par nom via DataTable](#lecture-par-nom-via-datatable)
-   - [Set SFX Data Table](#set-sfx-data-table)
-   - [Get SFX Data](#get-sfx-data)
-6. [Contrôle du volume](#contrôle-du-volume)
+   - [Play SFX By Handle](#play-sfx-by-handle)
+   - [Play SFX By Handle At Location](#play-sfx-by-handle-at-location)
+5. [Contrôle du volume](#contrôle-du-volume)
    - [Set SFX Volume](#set-sfx-volume)
    - [Get SFX Volume](#get-sfx-volume)
-7. [Sauvegarde et chargement](#sauvegarde-et-chargement)
+6. [Gestion du DataTable](#gestion-du-datatable)
+   - [Set SFX Data Table](#set-sfx-data-table)
+   - [Get SFX Data From Handle](#get-sfx-data-from-handle)
+7. [Requêtes d'état](#requêtes-détat)
+8. [Sauvegarde et chargement](#sauvegarde-et-chargement)
    - [Save SFX State](#save-sfx-state)
    - [Load SFX State](#load-sfx-state)
-8. [Requêtes d'état](#requêtes-détat)
 9. [Événements (Delegates)](#événements-delegates)
 10. [Formules de calcul](#formules-de-calcul)
 11. [Exemples de scénarios courants](#exemples-de-scénarios-courants)
@@ -32,40 +32,40 @@
 
 ## Présentation
 
-Le **Sound Subsystem** gère la lecture des effets sonores (SFX) du jeu. Il s'agit d'un **GameInstance Subsystem** : il est créé automatiquement au démarrage du jeu et **persiste entre les changements de niveaux** jusqu'à la fermeture de l'application.
+Le **Sound Subsystem** est le système centralisé de gestion des effets sonores (SFX) du projet. Il permet de jouer des sons en 2D (non spatialisés, audibles partout) ou en 3D (spatialisés à une position dans le monde), avec un contrôle fin du volume, du pitch et du cooldown.
 
-Fonctionnalités principales :
+- **Type** : Game Instance Subsystem — il persiste entre les changements de niveau et vit aussi longtemps que la Game Instance.
+- **Cycle de vie** : créé automatiquement au démarrage de la Game Instance, détruit à la fermeture du jeu. Le volume SFX est **chargé automatiquement** à l'initialisation et **sauvegardé automatiquement** à la destruction.
 
-- **Lecture 2D** (non spatialisée, entendue partout) et **lecture 3D** (spatialisée à une position dans le monde)
-- **Lecture par nom** via un DataTable centralisé
-- **Volume master SFX** avec persistance automatique (sauvegarde/chargement)
-- **Système de cooldown** pour empêcher le spam de sons identiques
-- **Randomisation** du pitch et du volume pour un rendu naturel
-- **Pool d'AudioComponent** pour la lecture 3D (maximum 16 composants simultanés)
+**Fonctionnalités principales :**
 
-Assets et dépendances à connaître :
+- Lecture de SFX en 2D (UI, dialogues, ambiance globale) ou en 3D (spatialisé avec atténuation)
+- Lecture de SFX via des **Data Table Row Handles** typés pour centraliser la configuration
+- Contrôle du volume master SFX avec persistance entre les sessions
+- Système de **cooldown** pour éviter le spam sonore
+- **Randomisation** du pitch et du volume pour des variations naturelles
+- **Pool d'AudioComponent** (max 16) pour une lecture 3D performante
 
-- **Sound Wave** / **Sound Cue** / **MetaSound Source** : les assets sonores compatibles
-- **Sound Attenuation** : asset optionnel pour contrôler finement la spatialisation 3D
-- **Data Table** (basé sur la structure **FSFXTableRow**) : pour la gestion centralisée des SFX
+**Assets et dépendances à connaître :**
 
-> **Note** : Le subsystem charge automatiquement le volume SFX sauvegardé à l'initialisation et le sauvegarde à la destruction. Aucune action manuelle n'est nécessaire pour la persistance de base.
+- **Sound Wave** / **Sound Cue** / **MetaSound Source** : les assets audio assignés dans la structure FSFXData
+- **Data Table** de type `FSFXTableRow` : table optionnelle pour centraliser les configurations SFX
 
 ---
 
 ## Accéder au subsystem dans un Blueprint
 
-1. Dans l'Event Graph, faites un clic droit et cherchez le node **Get Game Instance**.
-2. Tirez un fil depuis la sortie et cherchez **Get Sound Subsystem** (ou tapez "Sound Subsystem").
-3. Le résultat est une référence unique vers le Sound Subsystem, utilisable partout.
+1. Dans l'Event Graph, faites un clic droit et cherchez le node **Get Sound Subsystem**.
+2. Sélectionnez **Get Sound Subsystem** (catégorie *Game Instance Subsystems*).
+3. Le pin de sortie fournit la référence au subsystem, utilisable pour appeler tous ses nodes.
 
 ```
 Event BeginPlay
-    → Get Game Instance
     → Get Sound Subsystem
+    → (utiliser la référence pour appeler les nodes)
 ```
 
-> **Conseil** : Stockez la référence dans une variable locale si vous l'utilisez plusieurs fois dans le même graph. Le subsystem étant un singleton lié au Game Instance, la référence reste valide tant que le jeu tourne.
+> **Note** : Comme il s'agit d'un Game Instance Subsystem, il n'y a qu'**une seule instance** partagée par tous les niveaux. La référence reste valide pendant toute la durée de vie du jeu.
 
 ---
 
@@ -73,52 +73,52 @@ Event BeginPlay
 
 ### FSFXData
 
-Structure principale décrivant la configuration d'un effet sonore. Utilisée comme paramètre d'entrée pour les nodes de lecture.
+Structure de configuration d'un effet sonore. Définit tous les paramètres de lecture d'un SFX.
 
 | Champ | Type | Description | Valeur par défaut |
 |---|---|---|---|
-| **Sound** | Sound Base (référence) | L'asset sonore à jouer (Sound Wave, Sound Cue ou MetaSound Source) | `None` |
-| **SFX Name** | Name | Identifiant unique du SFX (utilisé pour le cooldown et le DataTable) | `None` |
-| **Base Volume** | Float (0.0 – 1.0) | Volume de base du SFX avant application du master volume | `1.0` |
+| **Sound** | Sound Base (référence) | L'asset audio à jouer (Sound Wave, Sound Cue ou MetaSound Source) | `None` |
+| **Base Volume** | Float (0.0 – 1.0) | Volume de base du SFX avant application du volume master | `1.0` |
 | **Pitch Min** | Float (0.1 – 3.0) | Pitch minimum pour la randomisation (1.0 = pitch normal) | `1.0` |
 | **Pitch Max** | Float (0.1 – 3.0) | Pitch maximum pour la randomisation (1.0 = pitch normal) | `1.0` |
-| **Volume Variation** | Float (0.0 – 0.5) | Variation aléatoire du volume appliquée à chaque lecture (± cette valeur) | `0.0` |
-| **Cooldown** | Float (≥ 0.0) | Temps minimum en secondes entre deux lectures de ce SFX (0 = pas de cooldown) | `0.0` |
-| **bIs2D** | Boolean | Si coché, le SFX est lu en 2D par défaut (non spatialisé) | `true` |
-| **Attenuation Radius** | Float (≥ 0.0) | Rayon d'atténuation de secours pour les sons 3D, en Unreal Units (utilisé uniquement si aucun asset Attenuation n'est assigné) | `1000.0` |
-| **Attenuation Settings** | Sound Attenuation (référence) | Asset Sound Attenuation optionnel pour un contrôle fin de la spatialisation 3D (distance, absorption, occlusion, etc.). Quand défini, remplace l'Attenuation Radius | `None` |
+| **Volume Variation** | Float (0.0 – 0.5) | Variation aléatoire appliquée au volume à chaque lecture (± cette valeur) | `0.0` |
+| **Cooldown** | Float (≥ 0.0) | Intervalle minimum en secondes entre deux lectures de ce SFX (0 = pas de cooldown) | `0.0` |
+| **bIs2D** | Boolean | Si coché, le SFX est joué en 2D (non spatialisé) par défaut | `true` |
+| **Attenuation Radius** | Float (≥ 0.0) | Rayon d'atténuation pour les sons 3D spatialisés (en unités Unreal). Grisé si bIs2D est coché | `1000.0` |
 
-> **Important** : Un FSFXData est considéré comme **valide** uniquement si le champ **Sound** est renseigné. Tous les nodes de lecture refusent silencieusement une donnée invalide.
+**Création dans un Blueprint :**
 
-> **Astuce** : Pour un son sans variation de pitch, laissez **Pitch Min** et **Pitch Max** à la même valeur (par défaut 1.0). Pour un son de pas naturel, essayez Pitch Min = 0.9, Pitch Max = 1.1.
+- **Variable locale** : créez une variable de type `FSFXData`, puis remplissez ses champs dans le panneau Details.
+- **Make FSFXData** : utilisez le node **Make FSFXData** pour construire la structure inline dans le graph.
+- **Data Table** : créez un Data Table de type `SFX Table Row` dans le Content Browser et remplissez les lignes.
 
-Pour créer un FSFXData dans un Blueprint :
-
-- **Inline** : Développez le pin struct directement sur le node de lecture
-- **Variable** : Créez une variable de type FSFXData dans votre Blueprint et remplissez-la dans les Details
-- **Data Table** : Préférez un DataTable pour une gestion centralisée (voir section [Lecture par nom via DataTable](#lecture-par-nom-via-datatable))
+> **Important** : Un FSFXData est considéré **invalide** si le champ **Sound** est `None`. Les nodes de lecture ignoreront silencieusement les données invalides.
 
 ### FSFXTableRow
 
-Structure de ligne de DataTable pour la configuration SFX. Permet de définir tous les SFX du jeu dans un seul DataTable.
+Structure de ligne de Data Table pour la configuration SFX. Chaque ligne contient une configuration FSFXData identifiée par son **Row Name**.
 
 | Champ | Type | Description | Valeur par défaut |
 |---|---|---|---|
-| **SFX Data** | FSFXData | Configuration complète du SFX (voir tableau ci-dessus) | (valeurs par défaut de FSFXData) |
+| **SFX Data** | FSFXData | La configuration complète du SFX (voir tableau ci-dessus) | (valeurs par défaut de FSFXData) |
 
-Le **Row Name** du DataTable sert d'identifiant pour les appels à **Play SFX By Name** et **Play SFX By Name At Location**.
+Pour créer un Data Table SFX :
 
-> **Convention de nommage recommandée** : Utilisez des noms courts et descriptifs en snake_case pour les Row Names : `sfx_click`, `sfx_footstep`, `sfx_door_open`, `sfx_coin_pickup`.
+1. Clic droit dans le Content Browser → **Miscellaneous** → **Data Table**.
+2. Choisissez **SFX Table Row** comme Row Structure.
+3. Ajoutez des lignes en leur donnant des noms descriptifs (ex : `SFX_Click`, `SFX_Footstep`, `SFX_DoorOpen`).
+
+> Le **Row Name** sert d'identifiant logique pour le système de cooldown. Deux lectures du même Row Name partagent le même timer de cooldown.
 
 ### FSFXSaveState
 
-Structure interne utilisée pour la persistance du volume SFX entre les sessions.
+Structure de sauvegarde de l'état SFX. Utilisée en interne par le système de persistance.
 
 | Champ | Type | Description | Valeur par défaut |
 |---|---|---|---|
-| **Master SFX Volume** | Float (0.0 – 1.0) | Niveau du volume master SFX sauvegardé | `1.0` |
+| **Master SFX Volume** | Float (0.0 – 1.0) | Volume master SFX sauvegardé | `1.0` |
 
-> Cette structure est gérée automatiquement par le subsystem. Il n'est pas nécessaire de la manipuler directement en Blueprint.
+> Cette structure est gérée automatiquement. Il n'est pas nécessaire de la manipuler directement dans un Blueprint.
 
 ---
 
@@ -126,165 +126,94 @@ Structure interne utilisée pour la persistance du volume SFX entre les sessions
 
 ### Play SFX 2D
 
-Joue un effet sonore en **2D** (non spatialisé, entendu partout au même volume).
+Joue un effet sonore en 2D (non spatialisé, audible partout). Idéal pour les sons d'interface, les clics de boutons et les effets de dialogue.
 
 | Paramètre | Type | Description |
 |---|---|---|
-| **SFX Data** | FSFXData | Configuration du SFX à jouer |
+| **SFX Data** | FSFXData | La configuration du SFX à jouer |
 
 ```
-Event (ex: On Clicked)
+Event (bouton cliqué)
     → Get Sound Subsystem
     → Play SFX 2D
-        SFX Data: (struct FSFXData remplie)
+        SFX Data: (variable FSFXData configurée)
 ```
 
-**Comportement :**
+**Comportement et cas limites :**
 
-- Vérifie que le FSFXData est valide (Sound non nul)
-- Vérifie le cooldown : si le même SFX a été joué trop récemment, la lecture est ignorée silencieusement
-- Applique la randomisation de volume et de pitch
-- Joue le son via `PlaySound2D` (fire-and-forget, aucun AudioComponent n'est utilisé)
-
-> **Cas limite** : Si le SFXData n'a pas de SFXName défini, le cooldown est désactivé (le son peut être joué sans restriction de fréquence).
+- Si **Sound** est `None` dans le FSFXData, le node ne fait rien (log warning).
+- Le cooldown n'est **pas appliqué** en lecture directe via ce node (pas d'identifiant logique). Pour bénéficier du cooldown, utilisez **Play SFX By Handle**.
+- Le volume final est calculé selon la formule décrite dans [Formules de calcul](#formules-de-calcul).
 
 ### Play SFX At Location
 
-Joue un effet sonore en **3D** à une position précise dans le monde (spatialisé).
+Joue un effet sonore en 3D à une position spécifique dans le monde, avec spatialisation HRTF et atténuation.
 
 | Paramètre | Type | Description |
 |---|---|---|
-| **SFX Data** | FSFXData | Configuration du SFX à jouer |
-| **Location** | Vector | Position dans le monde où le son est émis |
+| **SFX Data** | FSFXData | La configuration du SFX à jouer |
+| **Location** | Vector | Position dans le monde où jouer le son |
 
 ```
-Event (ex: On Hit)
+Event (objet ramassé)
     → Get Sound Subsystem
     → Play SFX At Location
-        SFX Data: (struct FSFXData remplie)
-        Location: (position de l'impact)
+        SFX Data: (variable FSFXData)
+        Location: Get Actor Location
 ```
 
-**Comportement :**
+**Comportement et cas limites :**
 
-- Mêmes vérifications que Play SFX 2D (validité, cooldown)
-- Acquiert un AudioComponent depuis le **pool** (maximum 16 simultanés)
-- Configure la spatialisation :
-  - Si un **Attenuation Settings** est défini dans le FSFXData → utilise cet asset (contrôle complet)
-  - Sinon → génère une atténuation basique à partir de **Attenuation Radius**
-- Joue le son à la position indiquée
+- Utilise un **AudioComponent du pool** (max 16 composants). Si le pool est plein et tous les composants sont occupés, le son ne sera pas joué (log warning).
+- L'atténuation utilise un modèle **logarithmique** avec un rayon intérieur de 200 unités et un rayon extérieur défini par **Attenuation Radius**.
+- La spatialisation utilise l'algorithme **HRTF** pour un rendu audio positionnel de qualité.
+- Comme pour Play SFX 2D, le cooldown n'est pas appliqué en lecture directe.
 
-> **Cas limite** : Si le pool de 16 AudioComponents est plein et qu'aucun n'est disponible, le son est **ignoré** et un warning apparaît dans le log (catégorie `LogSound`).
+### Play SFX By Handle
 
-### Play SFX By Name
-
-Joue un SFX en recherchant sa configuration dans le DataTable assigné. Utilise le flag **bIs2D** de l'entrée DataTable pour déterminer le mode de lecture (2D ou 3D).
+Joue un SFX depuis un **Data Table Row Handle** typé. Le flag **bIs2D** de l'entrée détermine automatiquement si le son est joué en 2D ou en 3D.
 
 | Paramètre | Type | Description |
 |---|---|---|
-| **SFX Name** | Name | Nom de la ligne dans le DataTable |
-| **Location** | Vector | Position pour les sons 3D (ignorée si le SFX est 2D). Défaut : (0, 0, 0) |
+| **SFX Handle** | Data Table Row Handle | Référence typée vers une ligne FSFXTableRow |
+| **Location** | Vector | Position dans le monde pour les sons 3D (ignoré pour les sons 2D). Par défaut : (0, 0, 0) |
 
 ```
-Event (ex: On Interact)
+Event (interaction)
     → Get Sound Subsystem
-    → Play SFX By Name
-        SFX Name: "sfx_door_open"
-        Location: (laisser par défaut si 2D)
+    → Play SFX By Handle
+        SFX Handle: (row handle vers SFX_Click)
+        Location: (0, 0, 0)
 ```
 
-**Comportement :**
+**Comportement et cas limites :**
 
-- Recherche le Row Name dans le DataTable assigné
-- Si le SFX est marqué **bIs2D = true** → appelle Play SFX 2D en interne
-- Si le SFX est marqué **bIs2D = false** → appelle Play SFX At Location avec le paramètre Location
-- Si le nom n'est pas trouvé → warning dans le log, aucun son joué
+- Si le handle ne spécifie pas de Data Table, le subsystem utilise le **Data Table assigné** via Set SFX Data Table.
+- Si aucun Data Table n'est disponible (ni dans le handle, ni dans le subsystem), le son n'est pas joué (log warning).
+- Le **cooldown est actif** : le Row Name est utilisé comme identifiant logique pour le suivi des temps de lecture.
+- Si **bIs2D** est coché dans l'entrée de la DataTable, le paramètre Location est ignoré.
 
-> **Attention** : Un DataTable doit être assigné au préalable via **Set SFX Data Table**, sinon tous les appels par nom échoueront.
+### Play SFX By Handle At Location
 
-### Play SFX By Name At Location
-
-Variante de Play SFX By Name qui force la lecture en **3D** à une position donnée, peu importe le flag bIs2D du DataTable.
+Joue un SFX depuis un Data Table Row Handle **toujours en 3D**, quelle que soit la valeur de bIs2D dans la configuration.
 
 | Paramètre | Type | Description |
 |---|---|---|
-| **SFX Name** | Name | Nom de la ligne dans le DataTable |
-| **Location** | Vector | Position dans le monde où le son est émis |
+| **SFX Handle** | Data Table Row Handle | Référence typée vers une ligne FSFXTableRow |
+| **Location** | Vector | Position dans le monde où jouer le son |
 
 ```
-Event (ex: Projectile Impact)
+Event (explosion)
     → Get Sound Subsystem
-    → Play SFX By Name At Location
-        SFX Name: "sfx_explosion"
-        Location: (position de l'impact)
+    → Play SFX By Handle At Location
+        SFX Handle: (row handle vers SFX_Explosion)
+        Location: Get Actor Location
 ```
 
-**Comportement :**
+**Comportement et cas limites :**
 
-- Recherche le SFX dans le DataTable
-- Appelle **toujours** Play SFX At Location, même si bIs2D est coché dans le DataTable
-- Utile pour les cas où un son normalement 2D doit exceptionnellement être spatialisé
-
----
-
-## Lecture par nom via DataTable
-
-Le Sound Subsystem supporte un **DataTable centralisé** pour gérer tous les SFX du jeu. Cela évite de configurer des FSFXData manuellement dans chaque Blueprint.
-
-### Set SFX Data Table
-
-Assigne un DataTable au subsystem pour activer la lecture par nom.
-
-| Paramètre | Type | Description |
-|---|---|---|
-| **Data Table** | Data Table (référence) | DataTable contenant des lignes FSFXTableRow |
-
-```
-Event BeginPlay (dans le GameMode ou un Actor persistant)
-    → Get Sound Subsystem
-    → Set SFX Data Table
-        Data Table: DT_SFX (référence vers votre DataTable)
-```
-
-**Comportement :**
-
-- Remplace le DataTable précédemment assigné
-- Passer `None` efface le DataTable (les appels par nom échoueront)
-- Log le nombre de lignes chargées
-
-> **Conseil** : Assignez le DataTable le plus tôt possible, idéalement dans le BeginPlay du GameMode ou du Level Blueprint persistant. Un seul DataTable est actif à la fois.
-
-**Créer le DataTable :**
-
-1. Dans le Content Browser, clic droit → **Miscellaneous** → **Data Table**
-2. Choisissez **FSFXTableRow** comme Row Structure
-3. Ajoutez des lignes avec des noms significatifs (ex : `sfx_click`, `sfx_footstep`)
-4. Remplissez le champ SFX Data de chaque ligne
-
-### Get SFX Data
-
-Récupère les données SFX depuis le DataTable sans jouer le son. Utile pour inspecter ou modifier la configuration avant la lecture.
-
-| Paramètre | Type | Description |
-|---|---|---|
-| **SFX Name** | Name | Nom de la ligne dans le DataTable |
-| **Out Data** | FSFXData (sortie) | Données SFX récupérées |
-| **Return Value** | Boolean | `true` si le SFX a été trouvé |
-
-```
-Get Sound Subsystem
-    → Get SFX Data
-        SFX Name: "sfx_footstep"
-    → Branch (Return Value)
-        True → modifier Out Data → Play SFX 2D
-        False → (SFX non trouvé, gérer l'erreur)
-```
-
-**Comportement :**
-
-- Si le DataTable n'est pas assigné → retourne `false` avec un warning
-- Si le Row Name n'existe pas → retourne `false`
-- Si le SFXName dans le FSFXData est vide, il est automatiquement rempli avec le Row Name
+- Force la lecture en 3D même si **bIs2D** est coché dans la configuration.
+- Mêmes règles de résolution de Data Table et de cooldown que Play SFX By Handle.
 
 ---
 
@@ -292,14 +221,14 @@ Get Sound Subsystem
 
 ### Set SFX Volume
 
-Définit le volume master des SFX. Affecte tous les sons joués après l'appel.
+Définit le volume master SFX. Tous les SFX joués après cet appel utiliseront ce nouveau volume.
 
 | Paramètre | Type | Description |
 |---|---|---|
-| **Volume** | Float | Nouveau niveau de volume (0.0 à 1.0) |
+| **Volume** | Float | Nouveau niveau de volume (0.0 à 1.0). Les valeurs hors limites sont automatiquement clampées |
 
 ```
-Event On Slider Changed (menu Options)
+Event (slider modifié)
     → Get Sound Subsystem
     → Set SFX Volume
         Volume: (valeur du slider)
@@ -307,70 +236,61 @@ Event On Slider Changed (menu Options)
 
 **Comportement :**
 
-- La valeur est automatiquement clampée entre 0.0 et 1.0
-- Déclenche l'événement **On SFX Volume Changed** avec la nouvelle valeur
-- N'affecte **pas** les sons déjà en cours de lecture
-- Le volume est automatiquement sauvegardé à la fermeture du jeu (voir [Sauvegarde et chargement](#sauvegarde-et-chargement))
+- La valeur est **clampée** entre 0.0 et 1.0.
+- Déclenche l'événement **On SFX Volume Changed** immédiatement après la modification.
+- Le nouveau volume n'est **pas sauvegardé automatiquement** à cet instant. Appelez **Save SFX State** pour persister la valeur, ou elle sera sauvegardée automatiquement à la fermeture du jeu.
 
 ### Get SFX Volume
 
-Retourne le volume master SFX actuel. Node **Pure** (pas de pin d'exécution).
+Retourne le volume master SFX actuel.
 
 | Retour | Type | Description |
 |---|---|---|
-| **Return Value** | Float | Volume actuel (0.0 à 1.0) |
+| **Return Value** | Float | Volume master SFX actuel (0.0 à 1.0) |
 
-```
-Get Sound Subsystem → Get SFX Volume → (utiliser pour initialiser un slider, afficher un pourcentage, etc.)
-```
+> C'est un node **Pure** : il peut être connecté directement à un pin d'entrée sans fil d'exécution.
 
 ---
 
-## Sauvegarde et chargement
+## Gestion du DataTable
 
-Le Sound Subsystem gère la persistance du volume SFX dans un slot de sauvegarde dédié (`SFXSettings`), **séparé** de la sauvegarde principale du jeu.
+### Set SFX Data Table
 
-**Comportement automatique :**
-
-- **À l'initialisation** du subsystem → `Load SFX State` est appelé automatiquement (restaure le volume sauvegardé)
-- **À la destruction** du subsystem (fermeture du jeu) → `Save SFX State` est appelé automatiquement
-
-Dans la majorité des cas, aucune intervention manuelle n'est nécessaire.
-
-### Save SFX State
-
-Force la sauvegarde immédiate de l'état SFX (volume master) sur le disque.
+Assigne un Data Table contenant des lignes FSFXTableRow au subsystem. Ce Data Table sera utilisé comme source par défaut quand un Data Table Row Handle ne spécifie pas de Data Table.
 
 | Paramètre | Type | Description |
 |---|---|---|
-| *(aucun)* | — | — |
+| **Data Table** | Data Table (référence) | L'asset Data Table avec les configurations SFX. Passez `None` pour retirer l'assignation |
 
 ```
-Event On Options Confirmed
+Event BeginPlay
     → Get Sound Subsystem
-    → Save SFX State
+    → Set SFX Data Table
+        Data Table: DT_SFX (référence depuis le Content Browser)
 ```
 
-> **Quand l'utiliser** : Appelez ce node manuellement après un changement de volume dans un menu d'options pour garantir la sauvegarde immédiate, même si le joueur force la fermeture du jeu ensuite.
+> **Conseil** : Assignez le Data Table le plus tôt possible (BeginPlay du Game Mode ou d'un Actor persistant). Tous les appels à Play SFX By Handle bénéficieront ensuite de la résolution automatique.
 
-### Load SFX State
+### Get SFX Data From Handle
 
-Force le chargement de l'état SFX depuis le disque. Écrase la valeur actuelle du volume master.
+Résout un Data Table Row Handle et retourne la configuration FSFXData correspondante, sans jouer le son.
 
 | Paramètre | Type | Description |
 |---|---|---|
-| *(aucun)* | — | — |
+| **SFX Handle** | Data Table Row Handle | Référence typée vers une ligne FSFXTableRow |
+| **Out Data** | FSFXData (sortie) | La configuration SFX récupérée |
+| **Return Value** | Boolean | `true` si la ligne a été trouvée, `false` sinon |
 
 ```
-Event On Options Reset
-    → Get Sound Subsystem
-    → Load SFX State
+Get Sound Subsystem
+    → Get SFX Data From Handle
+        SFX Handle: (row handle)
+    → Branch (Return Value)
+        True: utiliser Out Data
+        False: gérer l'erreur
 ```
 
-**Comportement :**
-
-- Si aucune sauvegarde n'existe → conserve les valeurs par défaut (volume = 1.0)
-- Si la sauvegarde est corrompue → warning dans le log, conserve les valeurs actuelles
+> Utile pour inspecter les données SFX avant de les modifier ou les afficher dans l'UI (ex : afficher le nom du son dans un menu debug).
 
 ---
 
@@ -379,40 +299,77 @@ Event On Options Reset
 | Node | Retour | Description |
 |---|---|---|
 | **Get SFX Volume** | Float (0.0 – 1.0) | Volume master SFX actuel |
-| **Get SFX Data** | Boolean + FSFXData | Récupère un SFX depuis le DataTable par nom |
+| **Get SFX Data From Handle** | Boolean + FSFXData | Résout un handle et retourne les données SFX (voir [section dédiée](#get-sfx-data-from-handle)) |
 
-> Les deux nodes sont utilisables comme Pure nodes (pas de pin d'exécution pour Get SFX Volume, pin d'exécution requis pour Get SFX Data car il a un paramètre de sortie par référence).
+---
+
+## Sauvegarde et chargement
+
+Le Sound Subsystem gère la persistance du volume SFX dans un **slot de sauvegarde dédié** nommé `SFXSettings`, séparé de la sauvegarde principale du jeu.
+
+**Comportement automatique :**
+
+- À l'**initialisation** du subsystem (démarrage du jeu) : le volume est **chargé automatiquement** depuis le disque.
+- À la **destruction** du subsystem (fermeture du jeu) : le volume est **sauvegardé automatiquement** sur le disque.
+
+**Ce qui est sauvegardé :** uniquement le **Master SFX Volume** (float).
+
+### Save SFX State
+
+Sauvegarde manuellement le volume SFX actuel sur le disque.
+
+Pas de paramètre.
+
+```
+Event (bouton "Appliquer" du menu options)
+    → Get Sound Subsystem
+    → Save SFX State
+```
+
+> **Conseil** : Appelez ce node dans le menu d'options après un changement de volume, pour que le joueur ne perde pas son réglage en cas de crash.
+
+### Load SFX State
+
+Charge manuellement le volume SFX depuis le disque.
+
+Pas de paramètre.
+
+```
+Event (bouton "Réinitialiser" du menu options)
+    → Get Sound Subsystem
+    → Load SFX State
+```
+
+**Comportement :** Si aucune sauvegarde n'existe sur le disque, le volume reste à sa valeur par défaut (1.0).
 
 ---
 
 ## Événements (Delegates)
 
-Le Sound Subsystem expose un événement bindable dans les Blueprints.
+Le subsystem expose un événement auquel vous pouvez vous bind dans un Blueprint.
 
-**Pour se bind à un événement :**
+### Se binder à un événement
 
-1. Obtenez la référence au Sound Subsystem
-2. Tirez un fil et cherchez **Assign On SFX Volume Changed** (ou **Bind Event to On SFX Volume Changed**)
-3. Créez un Custom Event connecté au pin Event
+1. Récupérez la référence au Sound Subsystem.
+2. Glissez depuis le pin de sortie et cherchez **Assign On SFX Volume Changed** (ou **Bind Event to On SFX Volume Changed**).
+3. Connectez le node Event créé à votre logique.
 
 | Événement | Quand il se déclenche | Paramètre(s) |
 |---|---|---|
-| **On SFX Volume Changed** | À chaque appel de **Set SFX Volume** | **New Volume** (Float) : nouvelle valeur du volume master SFX (0.0 – 1.0) |
+| **On SFX Volume Changed** | Immédiatement après un appel à **Set SFX Volume** | **New Volume** (Float) : le nouveau volume master SFX (0.0 – 1.0) |
 
 ```mermaid
 sequenceDiagram
     participant W as Widget Options
     participant S as Sound Subsystem
-    participant H as HUD / Autre Widget
+    participant UI as Slider Volume
 
     W->>S: Set SFX Volume(0.5)
     S-->>W: On SFX Volume Changed(0.5)
-    S-->>H: On SFX Volume Changed(0.5)
-
-    Note over H: Met à jour l'affichage<br/>du pourcentage de volume
+    W->>UI: Set Slider Value(0.5)
 ```
 
-> **Cas d'usage typique** : Un widget de menu Options modifie le volume via un slider, et d'autres widgets (HUD, indicateur de volume) réagissent au changement via cet événement.
+> **Cas d'usage typique** : Mettre à jour un slider de volume dans le menu d'options quand le volume change depuis un autre endroit (ex : raccourci clavier).
 
 ---
 
@@ -420,137 +377,118 @@ sequenceDiagram
 
 ### Volume final
 
-Le volume final d'un SFX est calculé comme suit :
+Le volume final d'un SFX est calculé ainsi :
 
-$$V_{final} = \text{clamp}\left( V_{base} \times V_{master} + \text{rand}(-\Delta V,\; +\Delta V),\; 0,\; 1 \right)$$
+$$V_{final} = \text{clamp}\Big(V_{base} \times V_{master} + \text{rand}(-V_{variation},\; +V_{variation}),\; 0,\; 1\Big)$$
 
 Où :
-
 - $V_{base}$ = **Base Volume** du FSFXData
 - $V_{master}$ = **Master SFX Volume** du subsystem
-- $\Delta V$ = **Volume Variation** du FSFXData
+- $V_{variation}$ = **Volume Variation** du FSFXData (valeur aléatoire uniforme entre $-V_{variation}$ et $+V_{variation}$)
 
-**Exemple** : Avec Base Volume = 0.8, Master SFX Volume = 0.75, Volume Variation = 0.05 :
+**Exemple** : Base Volume = 0.8, Master SFX Volume = 0.75, Volume Variation = 0.05
 
 $$V_{final} = \text{clamp}(0.8 \times 0.75 + \text{rand}(-0.05, +0.05),\; 0,\; 1) = \text{clamp}(0.6 \pm 0.05,\; 0,\; 1)$$
 
-Le volume final sera compris entre **0.55** et **0.65**.
+Le volume résultant sera compris entre **0.55** et **0.65**.
 
-### Pitch randomisé
+### Pitch aléatoire
 
 $$P_{final} = \text{rand}(P_{min},\; P_{max})$$
 
-Si $P_{min} = P_{max}$, aucune randomisation n'est appliquée et le pitch est constant.
+Si $P_{min} = P_{max}$, le pitch est fixe (pas de randomisation).
 
 ### Cooldown
 
-Un SFX peut être rejoué si :
+Un SFX identifié par son Row Name peut être rejoué si :
 
 $$T_{actuel} - T_{dernier} \geq C$$
 
 Où :
+- $T_{actuel}$ = temps du monde actuel (en secondes)
+- $T_{dernier}$ = dernier temps de lecture enregistré pour cet identifiant
+- $C$ = valeur **Cooldown** du FSFXData
 
-- $T_{actuel}$ = temps actuel du monde (en secondes)
-- $T_{dernier}$ = timestamp de la dernière lecture de ce SFX
-- $C$ = **Cooldown** du FSFXData
-
-Si $C = 0$ ou si le SFXName n'est pas défini, le cooldown est désactivé.
+> Le cooldown ne s'applique qu'aux SFX joués via **Play SFX By Handle** et **Play SFX By Handle At Location**, car seuls ces nodes disposent d'un identifiant logique (le Row Name).
 
 ---
 
 ## Exemples de scénarios courants
 
-### 1. Menu principal : clic sur un bouton
+### 1. Son de clic de bouton dans un menu de Visual Novel
 
-Son 2D simple sans spatialisation, déclenché au clic.
+Jouer un son d'interface à chaque clic sur un choix de dialogue.
 
 ```mermaid
 flowchart LR
     A[Event On Clicked] --> B[Get Sound Subsystem]
-    B --> C["Play SFX By Name\nSFX Name: sfx_click"]
+    B --> C["Play SFX 2D\nSFX Data: SFX_UIClick"]
 ```
 
-> Pré-requis : le DataTable est assigné au lancement du jeu. Le SFX `sfx_click` est configuré comme 2D dans le DataTable.
+Le FSFXData `SFX_UIClick` est une variable du Widget avec : Sound = `SW_Click`, Base Volume = 0.6, bIs2D = true, Cooldown = 0.
 
-### 2. Chapitre : pas du personnage avec variation
+### 2. Réglage du volume dans le menu d'options
 
-Son 3D spatialisé à la position du personnage avec randomisation de pitch pour un rendu naturel.
-
-```mermaid
-flowchart LR
-    A[Event On Footstep\nAnimation Notify] --> B[Get Sound Subsystem]
-    B --> C["Play SFX By Name At Location\nSFX Name: sfx_footstep\nLocation: Actor Location"]
-```
-
-Configuration DataTable recommandée pour `sfx_footstep` :
-
-| Champ | Valeur |
-|---|---|
-| Sound | SW_Footstep |
-| Base Volume | 0.7 |
-| Pitch Min | 0.9 |
-| Pitch Max | 1.1 |
-| Cooldown | 0.15 |
-| bIs2D | false |
-| Attenuation Radius | 800.0 |
-
-### 3. Menu Options : slider de volume SFX avec prévisualisation
-
-Contrôle du volume via un slider avec prévisualisation sonore et sauvegarde.
+Un slider contrôle le volume SFX et la valeur est sauvegardée.
 
 ```mermaid
 sequenceDiagram
-    participant Slider as Slider Widget
-    participant S as Sound Subsystem
+    participant S as Slider Widget
+    participant SS as Sound Subsystem
 
-    Slider->>S: Set SFX Volume(slider value)
-    S-->>Slider: On SFX Volume Changed(new value)
-    Slider->>S: Play SFX By Name("sfx_click")
-    Note over Slider: Le joueur entend le son<br/>au nouveau volume
-    Slider->>S: Save SFX State()
-    Note over S: Volume persisté sur disque
+    S->>SS: Set SFX Volume(Slider Value)
+    SS-->>S: On SFX Volume Changed(New Volume)
+    S->>SS: Save SFX State
 ```
 
-### 4. Minigame : impact avec cooldown anti-spam
+### 3. Lecture centralisée via Data Table pour un minigame
 
-Dans un minigame comme FrameBreaker, un son d'impact est joué à chaque collision mais limité par un cooldown.
+Configurer tous les SFX d'un minigame dans un Data Table et les jouer par handle.
 
 ```mermaid
 flowchart LR
-    A[Event On Hit\nBall ↔ Brick] --> B[Get Sound Subsystem]
-    B --> C["Play SFX At Location\nSFX Data: Impact Config\nLocation: Hit Location"]
-    C --> D{Cooldown écoulé ?}
-    D -- Oui --> E[Son joué]
-    D -- Non --> F[Son ignoré]
+    A[Event BeginPlay] --> B[Get Sound Subsystem]
+    B --> C["Set SFX Data Table\nData Table: DT_MinigameSFX"]
+
+    D[Event Score Point] --> E[Get Sound Subsystem]
+    E --> F["Play SFX By Handle\nSFX Handle: SFX_ScorePoint"]
+
+    G[Event Game Over] --> H[Get Sound Subsystem]
+    H --> I["Play SFX By Handle\nSFX Handle: SFX_GameOver"]
 ```
 
-> Le système de cooldown est **automatique** : il suffit de définir un Cooldown > 0 dans le FSFXData. Pas besoin de gérer manuellement un timer.
+### 4. Son 3D spatialisé lors d'une transition de scène
 
-Configuration FSFXData recommandée pour l'impact :
-
-| Champ | Valeur |
-|---|---|
-| Sound | SW_Impact |
-| Base Volume | 0.6 |
-| Pitch Min | 0.8 |
-| Pitch Max | 1.2 |
-| Volume Variation | 0.1 |
-| Cooldown | 0.05 |
-| bIs2D | false |
-| Attenuation Radius | 500.0 |
-
-### 5. Initialisation globale : assignation du DataTable au démarrage
-
-Mise en place du système dès le lancement du jeu, dans le GameMode persistant.
+Jouer un effet sonore positionnel quand un personnage entre dans une zone de transition.
 
 ```mermaid
 flowchart LR
-    A[Event BeginPlay\nBP_GamemodeGlobal] --> B[Get Sound Subsystem]
-    B --> C["Set SFX Data Table\nData Table: DT_SFX"]
-    C --> D[Système SFX prêt]
+    A[Event Actor Begin Overlap] --> B[Get Sound Subsystem]
+    B --> C["Play SFX At Location\nSFX Data: SFX_DoorOpen\nLocation: Door Location"]
 ```
 
-> **Conseil** : Placez cette initialisation dans le GameMode associé à `Map_Persistent` pour garantir que le DataTable est disponible dès le premier niveau.
+Le FSFXData `SFX_DoorOpen` utilise : bIs2D = false, Attenuation Radius = 1500, Cooldown = 0.5 (pour éviter le spam si le joueur entre/sort rapidement de la zone).
+
+### 5. Son de notification de nouveau chapitre avec cooldown
+
+Éviter le spam sonore quand plusieurs notifications arrivent rapidement lors d'un changement de chapitre.
+
+```mermaid
+sequenceDiagram
+    participant GM as Game Mode
+    participant SS as Sound Subsystem
+    participant DT as DT_VNSFX
+
+    GM->>SS: Set SFX Data Table(DT_VNSFX)
+    Note over GM: Chapitre chargé
+    GM->>SS: Play SFX By Handle(SFX_ChapterStart)
+    SS->>DT: Résolution du handle
+    DT-->>SS: FSFXData (Cooldown: 2.0s)
+    SS-->>GM: Son joué ✓
+    Note over GM: 0.5s plus tard, autre notification
+    GM->>SS: Play SFX By Handle(SFX_ChapterStart)
+    SS--xGM: Cooldown actif, son ignoré
+```
 
 ---
 
@@ -560,12 +498,12 @@ flowchart LR
 |---|---|---|
 | **Sound \| SFX** | Play SFX 2D | Callable |
 | **Sound \| SFX** | Play SFX At Location | Callable |
-| **Sound \| SFX** | Play SFX By Name | Callable |
-| **Sound \| SFX** | Play SFX By Name At Location | Callable |
+| **Sound \| SFX** | Play SFX By Handle | Callable |
+| **Sound \| SFX** | Play SFX By Handle At Location | Callable |
 | **Sound \| Volume** | Set SFX Volume | Callable |
 | **Sound \| Volume** | Get SFX Volume | Pure |
 | **Sound \| DataTable** | Set SFX Data Table | Callable |
-| **Sound \| DataTable** | Get SFX Data | Callable |
+| **Sound \| DataTable** | Get SFX Data From Handle | Callable |
 | **Sound \| Save** | Save SFX State | Callable |
 | **Sound \| Save** | Load SFX State | Callable |
 | **Sound \| Events** | On SFX Volume Changed | Event (Delegate) |
